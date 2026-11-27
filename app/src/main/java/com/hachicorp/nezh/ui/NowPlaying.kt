@@ -256,8 +256,10 @@ private fun NowPlayingContent(
     modifier: Modifier = Modifier,
 ) {
     val hasTrack = playback.currentIndex >= 0
-    Column(modifier = modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-        Row(modifier = Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+    // The cover goes edge to edge; the header and everything below it keep the side margins.
+    val margins = Modifier.padding(horizontal = 24.dp)
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(modifier = margins.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.padding(start = 0.dp)) {
                 Icon(painterResource(R.drawable.ic_chevron_left), stringResource(R.string.action_back_to_library))
             }
@@ -282,53 +284,60 @@ private fun NowPlayingContent(
             support = support,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            // "Nothing playing" is its own state (no track), not the untitled fallback.
-            text = if (hasTrack || !playback.currentTitle.isNullOrBlank()) titleOrUntitled(playback.currentTitle) else stringResource(R.string.nothing_playing),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        playback.currentArtist?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        Column(modifier = margins) { NowPlayingDetails(playback, hasTrack, actions, support) }
+    }
+}
+
+/** Title, artist and album (right-aligned), position and transport, below the cover. */
+@Composable
+private fun NowPlayingDetails(playback: PlaybackUiState, hasTrack: Boolean, actions: PlayerActions, support: NowPlayingSupport) {
+    Spacer(Modifier.height(16.dp))
+    Text(
+        // "Nothing playing" is its own state (no track), not the untitled fallback.
+        text = if (hasTrack || !playback.currentTitle.isNullOrBlank()) titleOrUntitled(playback.currentTitle) else stringResource(R.string.nothing_playing),
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Right,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    playback.currentArtist?.takeIf { it.isNotBlank() }?.let {
+        Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
+    }
+    playback.currentAlbum?.takeIf { it.isNotBlank() }?.let {
+        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
+    }
+    Spacer(Modifier.height(8.dp))
+    PositionBar(playback, support)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val enabled = hasTrack
+        ShuffleButton(playback.shuffleEnabled, enabled, actions.onToggleShuffle)
+        IconButton(onClick = actions.onPrevious, enabled = enabled) {
+            Icon(painterResource(R.drawable.ic_skip_previous), stringResource(R.string.action_previous), modifier = Modifier.size(32.dp))
         }
-        playback.currentAlbum?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        FilledIconButton(onClick = actions.onPlayPause, enabled = enabled, modifier = Modifier.size(64.dp)) {
+            Icon(
+                painterResource(if (playback.showPlayButton) R.drawable.ic_play else R.drawable.ic_pause),
+                stringResource(if (playback.showPlayButton) R.string.action_play else R.string.action_pause),
+                modifier = Modifier.size(32.dp),
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        PositionBar(playback, support)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val enabled = hasTrack
-            ShuffleButton(playback.shuffleEnabled, enabled, actions.onToggleShuffle)
-            IconButton(onClick = actions.onPrevious, enabled = enabled) {
-                Icon(painterResource(R.drawable.ic_skip_previous), stringResource(R.string.action_previous), modifier = Modifier.size(32.dp))
-            }
-            FilledIconButton(onClick = actions.onPlayPause, enabled = enabled, modifier = Modifier.size(64.dp)) {
-                Icon(
-                    painterResource(if (playback.showPlayButton) R.drawable.ic_play else R.drawable.ic_pause),
-                    stringResource(if (playback.showPlayButton) R.string.action_play else R.string.action_pause),
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            IconButton(onClick = actions.onNext, enabled = enabled) {
-                Icon(painterResource(R.drawable.ic_skip_next), stringResource(R.string.action_next), modifier = Modifier.size(32.dp))
-            }
-            RepeatButton(playback.repeatMode, enabled, actions.onCycleRepeat)
+        IconButton(onClick = actions.onNext, enabled = enabled) {
+            Icon(painterResource(R.drawable.ic_skip_next), stringResource(R.string.action_next), modifier = Modifier.size(32.dp))
         }
+        RepeatButton(playback.repeatMode, enabled, actions.onCycleRepeat)
     }
 }
 
 /**
- * The cover, as large as fits. Tapping it shows the lyrics embedded in the file over a darkened
- * cover (white text, scrollable); tapping again or the close button hides them. Lyrics are read on
+ * The cover, square, edge to edge when the height allows (else as large as fits). Tapping it shows
+ * the lyrics embedded in the file over a darkened cover (white, scrollable); tapping
+ * again or the close button hides them. Lyrics are read on
  * demand, off the main thread, and never affect playback.
  */
 @Composable

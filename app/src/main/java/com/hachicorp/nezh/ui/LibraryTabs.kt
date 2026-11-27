@@ -57,6 +57,7 @@ internal fun LibraryTab(
     library: LibraryState,
     currentMediaId: String?,
     onTrackClick: (Int) -> Unit,
+    onShuffleAll: () -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddFolder: () -> Unit,
     modifier: Modifier = Modifier,
@@ -82,6 +83,7 @@ internal fun LibraryTab(
                     library = library,
                     currentMediaId = currentMediaId,
                     onTrackClick = onTrackClick,
+                    onShuffleAll = onShuffleAll,
                     onAddToQueue = onAddToQueue,
                     listState = listState,
                 )

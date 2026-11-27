@@ -58,6 +58,8 @@ data class PlayerActions(
     val onCycleRepeat: () -> Unit = {},
     val onQueueItemClick: (Int) -> Unit = {},
     val onTrackClick: (Int) -> Unit = {},
+    /** "Aleatorio": play the whole library in shuffle order. */
+    val onShuffleAll: () -> Unit = {},
     val onAddToQueue: (Track) -> Unit = {},
     val onRemoveFromQueue: (QueueSnapshot, Int) -> Unit = { _, _ -> },
     val onMoveInQueue: (QueueSnapshot, Int, Int) -> Unit = { _, _, _ -> },
@@ -128,6 +130,7 @@ fun PlayerScreen(
                     library = library,
                     currentMediaId = playback.currentMediaId,
                     onTrackClick = actions.onTrackClick,
+                    onShuffleAll = actions.onShuffleAll,
                     onAddToQueue = actions.onAddToQueue,
                     onAddFolder = actions.onAddFolder,
                     modifier = contentModifier,

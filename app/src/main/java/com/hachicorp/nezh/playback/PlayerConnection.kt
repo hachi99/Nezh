@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CancellationException
+import kotlin.random.Random
 import java.util.concurrent.ExecutionException
 
 data class QueueItem(val id: String, val title: String, val artworkUri: String? = null)
@@ -133,7 +134,7 @@ class PlayerConnection(context: Context) {
     private var controller: MediaController? = null
 
     /** Latest "play these tracks" request made while not connected (B4). */
-    private var pendingPlay: Pair<List<MediaItem>, Int>? = null
+    private var pendingPlay: PlayRequest? = null
     // Count + last title only: copying a growing list on every skip was O(n²) (UI jank measured
     // with a queue of thousands of broken files).
     private var skippedCount = 0
@@ -241,9 +242,9 @@ class PlayerConnection(context: Context) {
         }
         controller = connected
         connected.addListener(playerListener)
-        pendingPlay?.let { (items, startIndex) ->
+        pendingPlay?.let { request ->
             pendingPlay = null
-            startPlayback(connected, items, startIndex)
+            startPlayback(connected, request)
         }
         publishState(rebuildQueue = true)
         requestCurrentError(connected)
@@ -279,27 +280,45 @@ class PlayerConnection(context: Context) {
      * thread; the MediaItems are built on a background thread (193 ms for 10,000 tracks measured
      * on the main thread before), and the controller is used back on the main thread.
      */
-    suspend fun playTracks(tracks: List<Track>, startIndex: Int) {
+    suspend fun playTracks(tracks: List<Track>, startIndex: Int) = play(tracks, startIndex, shuffle = false)
+
+    /**
+     * "Aleatorio": replaces the queue with [tracks] (the whole library), turns shuffle on and starts
+     * at a random track. The order is the player's shuffle order ([NezhShuffleOrder]), which starts
+     * with that track, so every other track follows once. Does nothing for an empty list.
+     */
+    suspend fun shuffleAll(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        play(tracks, Random.nextInt(tracks.size), shuffle = true)
+    }
+
+    private suspend fun play(tracks: List<Track>, startIndex: Int, shuffle: Boolean) {
         if (startIndex !in tracks.indices) return
         val start = SystemClock.elapsedRealtime()
         playRequestedAt = start
         val items = withContext(Dispatchers.Default) { tracks.map { it.toMediaItem() } }
         Log.i(PERF_TAG, "playTracks items=${items.size} buildMs=${SystemClock.elapsedRealtime() - start} (background)")
+        val request = PlayRequest(items, startIndex, shuffle)
         val c = controller ?: run {
-            pendingPlay = items to startIndex
+            pendingPlay = request
             return
         }
-        startPlayback(c, items, startIndex)
+        startPlayback(c, request)
     }
 
-    private fun startPlayback(c: MediaController, items: List<MediaItem>, startIndex: Int) {
+    private fun startPlayback(c: MediaController, request: PlayRequest) {
         clearMessages()
         val start = SystemClock.elapsedRealtime()
-        c.setMediaItems(items, startIndex, C.TIME_UNSET)
+        // Shuffle first: the new queue's order then starts with the start track (cloneAndSet).
+        if (request.shuffle) c.shuffleModeEnabled = true
+        c.setMediaItems(request.items, request.startIndex, C.TIME_UNSET)
         c.prepare()
         c.play()
-        Log.i(PERF_TAG, "setMediaItems items=${items.size} mainMs=${SystemClock.elapsedRealtime() - start}")
+        Log.i(PERF_TAG, "setMediaItems items=${request.items.size} mainMs=${SystemClock.elapsedRealtime() - start}")
     }
+
+    /** A queue to play: replaces the current one, starting at [startIndex]; [shuffle] turns shuffle on. */
+    private class PlayRequest(val items: List<MediaItem>, val startIndex: Int, val shuffle: Boolean)
 
     @OptIn(UnstableApi::class)
     fun playPause() {
@@ -331,7 +350,7 @@ class PlayerConnection(context: Context) {
         val c = controller ?: return false
         val item = track.toMediaItem()
         when {
-            c.mediaItemCount == 0 -> startPlayback(c, listOf(item), 0)
+            c.mediaItemCount == 0 -> startPlayback(c, PlayRequest(listOf(item), 0, shuffle = false))
             c.playbackState == Player.STATE_ENDED -> {
                 // Otherwise "play" would restart the finished last track instead of the new one.
                 c.addMediaItem(item)

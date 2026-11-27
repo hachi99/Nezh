@@ -23,6 +23,13 @@ class AlphabetIndexTest {
     }
 
     @Test
+    fun headerPositionsCountTheRowsBeforeTheFirstSection() {
+        // List: (Aleatorio) [A] a a a [C] c [#] x x  -> A at 1, C at 5, # at 7.
+        val sections = listOf(TrackSection("A", 0, 3), TrackSection("C", 3, 1), TrackSection("#", 4, 2))
+        assertEquals(mapOf("A" to 1, "C" to 5, "#" to 7), sectionHeaderPositions(sections, leadingRows = 1))
+    }
+
+    @Test
     fun letterUnderTheFingerIsEvenlySpacedAndClamped() {
         val height = 2700 // 100 px per letter
         assertEquals("A", indexLabelAt(0f, height))

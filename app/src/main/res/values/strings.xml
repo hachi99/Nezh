@@ -33,6 +33,8 @@
 
     <string name="library_sort_by_title">Nombre ↑</string>
     <string name="library_sorted_by_title_description">Ordenada por nombre, de la A a la Z</string>
+    <string name="library_shuffle_all">Aleatorio</string>
+    <string name="library_shuffle_all_description">Reproducir toda la biblioteca en orden aleatorio</string>
     <string name="action_track_options">Opciones de «%1$s»</string>
     <string name="action_add_to_queue">Agregar a la cola</string>
     <string name="added_to_queue">Agregada a la cola: %1$s</string>

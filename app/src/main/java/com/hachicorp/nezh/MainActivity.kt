@@ -89,6 +89,11 @@ class MainActivity : ComponentActivity() {
                         val tracks = libraryState.tracks
                         lifecycleScope.launch { playerConnection.playTracks(tracks, index) }
                     },
+                    onShuffleAll = {
+                        // The whole library (every folder), not only the rows on screen.
+                        val tracks = libraryState.tracks
+                        lifecycleScope.launch { playerConnection.shuffleAll(tracks) }
+                    },
                     onAddToQueue = { track ->
                         if (playerConnection.addToQueue(track)) {
                             val title = titleOrUntitled(track.title, getString(R.string.untitled_track))

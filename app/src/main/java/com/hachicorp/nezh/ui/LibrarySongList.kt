@@ -76,12 +76,16 @@ private val IndexWidth = 24.dp
 /** The index, in list order: A–Z, then # (digits, symbols, other scripts). */
 internal val IndexLabels: List<String> = ('A'..'Z').map { it.toString() } + TrackSection.OTHER
 
+/** Rows of the song list before the first letter: the "Aleatorio" row. */
+private const val LEADING_ROWS = 1
+
 /**
- * Position of each letter's header in the song list, where every section is its header followed by
- * its tracks: the header of section i comes after i headers and `start` tracks.
+ * Position of each letter's header in the song list, where [leadingRows] rows come first and every
+ * section is its header followed by its tracks: the header of section i comes after the leading
+ * rows, i headers and `start` tracks.
  */
-internal fun sectionHeaderPositions(sections: List<TrackSection>): Map<String, Int> =
-    sections.mapIndexed { i, section -> section.label to section.start + i }.toMap()
+internal fun sectionHeaderPositions(sections: List<TrackSection>, leadingRows: Int = 0): Map<String, Int> =
+    sections.mapIndexed { i, section -> section.label to leadingRows + section.start + i }.toMap()
 
 /** The index letter under [y] in an index [height] pixels tall (positions outside are clamped). */
 internal fun indexLabelAt(y: Float, height: Int): String {
@@ -95,6 +99,8 @@ internal fun indexLabelAt(y: Float, height: Int): String {
  * hairline separators, a compact letter header before each group, and an alphabet index on the
  * right edge to jump between letters by tapping or sliding.
  *
+ * The first row is "Aleatorio" ([onShuffleAll]): an action, not a song.
+ *
  * Rows have no item keys on purpose (see LibraryTab): during progressive scans keyed rows made the
  * list drift. Sections are index ranges into [LibraryState.tracks]; nothing is copied.
  */
@@ -104,19 +110,21 @@ internal fun LibrarySongList(
     library: LibraryState,
     currentMediaId: String?,
     onTrackClick: (Int) -> Unit,
+    onShuffleAll: () -> Unit,
     onAddToQueue: (Track) -> Unit,
     listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     // Id of the track whose menu is open; kept here so rows stay light and the menu follows its track.
     var menuFor by remember { mutableStateOf<String?>(null) }
-    // List position of each letter's header: headers before it + tracks before it.
-    val headerPositions = remember(library.sections) { sectionHeaderPositions(library.sections) }
+    // List position of each letter's header: leading rows + headers before it + tracks before it.
+    val headerPositions = remember(library.sections) { sectionHeaderPositions(library.sections, LEADING_ROWS) }
     val scope = rememberCoroutineScope()
     val separator = MaterialTheme.colorScheme.outlineVariant
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            item(contentType = "shuffle") { ShuffleAllRow(separator = separator, onClick = onShuffleAll) }
             library.sections.forEach { section ->
                 stickyHeader(contentType = "letter") { LetterHeader(section.label) }
                 items(count = section.size, contentType = { "song" }) { offset ->
@@ -141,6 +149,48 @@ internal fun LibrarySongList(
                 headerPositions[label]?.let { position -> scope.launch { listState.scrollToItem(position) } }
             },
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(IndexWidth),
+        )
+    }
+}
+
+/**
+ * "Aleatorio": a row of the list, shaped like a song row (same height, a square where the cover
+ * goes, separator, room for the index) but marked as an action: the shuffle icon on an accent
+ * square instead of a cover, the label in the accent color, no subtitle and no options menu.
+ */
+@Composable
+private fun ShuffleAllRow(separator: Color, onClick: () -> Unit) {
+    val actionLabel = stringResource(R.string.library_shuffle_all_description)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(SongRowHeight)
+            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
+            .drawBehind {
+                val y = size.height - 0.5f
+                drawLine(separator, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+            }
+            .padding(end = IndexWidth),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(SongRowHeight).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_shuffle),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Text(
+            text = stringResource(R.string.library_shuffle_all),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 10.dp),
         )
     }
 }
