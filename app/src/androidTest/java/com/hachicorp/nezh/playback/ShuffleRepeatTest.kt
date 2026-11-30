@@ -2,11 +2,14 @@ package com.hachicorp.nezh.playback
 
 import android.content.ComponentName
 import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -70,27 +73,33 @@ class ShuffleRepeatTest {
         onMain {
             watcher.stop()
             watcher.clearMediaItems()
-            watcher.shuffleModeEnabled = false
             watcher.repeatMode = Player.REPEAT_MODE_OFF
             watcher.addListener(watch)
         }
+        resetShuffle()
         waitUntil("connected") { connection.state.value.connection == ConnectionStatus.CONNECTED }
     }
 
     @After
     fun tearDown() {
+        if (::watcher.isInitialized) resetShuffle()
         onMain {
             if (::watcher.isInitialized) {
                 watcher.removeListener(watch)
                 watcher.stop()
                 watcher.clearMediaItems()
-                watcher.shuffleModeEnabled = false
                 watcher.repeatMode = Player.REPEAT_MODE_OFF
                 watcher.release()
             }
             if (::connection.isInitialized) connection.disconnect()
         }
         context.contentResolver.call(Uri.parse("content://${TestTreeProvider.AUTHORITY}"), TestTreeProvider.METHOD_SET, "", null)
+    }
+
+    /** Shuffle off, through the queue command channel (the only way); waits for the result. */
+    private fun resetShuffle() {
+        val result = onMain { watcher.requestShuffle(false) }.get(10, TimeUnit.SECONDS)
+        assertEquals(SessionResult.RESULT_SUCCESS, result.resultCode)
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -151,6 +160,48 @@ class ShuffleRepeatTest {
     private fun seekNearEnd() = onMain { watcher.seekTo(watcher.duration - 400) }
 
     // --- shuffle -------------------------------------------------------------------------------
+
+    /** Entry ids of the UI queue, in queue order; call on the main thread. */
+    private fun entryIds(): List<String?> = connection.state.value.queue.let { q -> (0 until q.size).map { q[it].entryId } }
+
+    @Test
+    fun shuffleChangesOnlyThroughTheQueueCommandChannel() {
+        playAndSettle(tracks.take(4), 0)
+        assertFalse("not for Nezh's controllers", onMain { watcher.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE) })
+        assertFalse("not for external controllers", PlaybackService.EXTERNAL_PLAYER_COMMANDS.contains(Player.COMMAND_SET_SHUFFLE_MODE))
+        onMain { watcher.shuffleModeEnabled = true } // the controller drops it: the command is not available
+        onMain { watcher.sendCustomCommand(PlaybackService.GET_ERROR_COMMAND, Bundle.EMPTY) }.get(10, TimeUnit.SECONDS)
+        assertFalse(onMain { watcher.shuffleModeEnabled || connection.state.value.shuffleEnabled })
+    }
+
+    @Test
+    fun theUiShowsTheRequestedShuffleAtOnceAndQuickTapsAreNotLost() {
+        playAndSettle(tracks, 0)
+        onMain {
+            connection.toggleShuffle()
+            assertTrue("shown at once", connection.state.value.shuffleEnabled)
+            // Taps before the player answers toggle what the user sees.
+            connection.toggleShuffle()
+            assertFalse(connection.state.value.shuffleEnabled)
+            connection.toggleShuffle()
+            assertTrue(connection.state.value.shuffleEnabled)
+        }
+        waitUntil("the player ends as the last tap asked") { watcher.shuffleModeEnabled }
+        waitUntil("the UI shows the player's state") { connection.state.value.shuffleEnabled }
+        onMain { assertEquals(watcher.currentMediaItemIndex, watcher.currentTimeline.getFirstWindowIndex(true)) }
+    }
+
+    @Test
+    fun shufflingKeepsEveryQueueEntryAndItsId() {
+        playAndSettle(tracks, 2)
+        waitUntil("ids confirmed") { entryIds().let { ids -> ids.size == tracks.size && ids.all { it != null } } }
+        val ids = onMain { entryIds() }
+        assertEquals(tracks.size, ids.toSet().size)
+        setShuffle(true)
+        assertEquals("same entries, same ids, same queue order", ids, onMain { entryIds() })
+        setShuffle(false)
+        assertEquals(ids, onMain { entryIds() })
+    }
 
     @Test
     fun turningShuffleOnKeepsTheCurrentTrackAndThenPlaysEveryOtherTrackOnce() {
@@ -256,12 +307,34 @@ class ShuffleRepeatTest {
     }
 
     @Test
-    fun reorderingIsNotOfferedWhileShuffling() {
+    fun reorderingWaitsWhileAShuffleChangeIsOnItsWay() {
         playAndSettle(tracks.take(5), 0)
-        setShuffle(true)
-        onMain { assertFalse(connection.moveInQueue(connection.state.value.queue, 3, 4)) }
-        setShuffle(false)
-        onMain { assertTrue(connection.moveInQueue(connection.state.value.queue, 3, 4)) }
+        for (on in listOf(true, false)) {
+            onMain {
+                connection.toggleShuffle()
+                val state = connection.state.value
+                assertTrue("the change is on its way", state.shuffleChanging)
+                // The positions were taken in the order being replaced: not sent.
+                assertFalse(connection.moveInQueue(state.queue, 3, 4))
+            }
+            waitUntil("shuffle $on shown in the queue") { !connection.state.value.shuffleChanging && connection.state.value.queue.shuffled == on }
+            // Once the queue shows the new mode, reordering works in it (with shuffle: the play order).
+            onMain { assertTrue(connection.moveInQueue(connection.state.value.queue, 3, 4)) }
+            waitUntil("the move is in the player") { !connection.state.value.shuffleChanging && isPlayersOwnOrder() }
+        }
+    }
+
+    /** The UI shows the player's own order (no move pending), in the mode it plays. Main thread. */
+    private fun isPlayersOwnOrder(): Boolean {
+        val q = connection.state.value.queue
+        val timeline = watcher.currentTimeline
+        val played = ArrayList<Int>()
+        var i = timeline.getFirstWindowIndex(watcher.shuffleModeEnabled)
+        while (i != C.INDEX_UNSET) {
+            played += i
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, watcher.shuffleModeEnabled)
+        }
+        return q.shuffled == watcher.shuffleModeEnabled && q.shownOrder().toList() == played
     }
 
     // --- repeat --------------------------------------------------------------------------------

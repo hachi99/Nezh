@@ -18,9 +18,13 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import com.hachicorp.nezh.library.Track
 import com.hachicorp.nezh.library.resolveTitle
+import java.util.UUID
 
 /** MediaMetadata extra holding the title derived from the file name (fallback only). */
 internal const val EXTRA_FILE_TITLE = "com.hachicorp.nezh.FILE_TITLE"
+
+/** RequestMetadata extra holding the queue entry's unique id (see [entryId]). */
+internal const val EXTRA_ENTRY_ID = "com.hachicorp.nezh.ENTRY_ID"
 
 /**
  * Builds the player used by [PlaybackService]. Shared with the instrumented format tests so they
@@ -106,6 +110,43 @@ internal fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
  */
 internal fun Player.currentQueueEntry(): Any? =
     if (currentTimeline.isEmpty) null else currentTimeline.getWindow(currentMediaItemIndex, Timeline.Window()).uid
+
+/**
+ * Identity of this queue entry, unique even when the same track is queued more than once (the
+ * media id identifies the track). Travels with the item to every controller, and survives
+ * metadata-only replacements (buildUpon keeps the request metadata). Null for an item that is not
+ * (yet) in the player's queue.
+ */
+internal fun MediaItem.entryId(): String? = requestMetadata.extras?.getString(EXTRA_ENTRY_ID)
+
+/** Index of the queue entry whose [entryId] is [entryId], or null if there is none. O(queue size). */
+internal fun Player.indexOfEntry(entryId: String): Int? {
+    val timeline = currentTimeline
+    val window = Timeline.Window()
+    for (i in 0 until timeline.windowCount) {
+        if (timeline.getWindow(i, window).mediaItem.entryId() == entryId) return i
+    }
+    return null
+}
+
+/**
+ * This item ready to enter the queue: its URI (carried in the request metadata) resolved, and a new
+ * entry id. Null if it has no URI. The playback service prepares every item that enters the queue
+ * with this, whichever way it arrives.
+ */
+internal fun MediaItem.preparedForQueue(): MediaItem? =
+    requestMetadata.mediaUri?.let { uri -> buildUpon().setUri(uri).build().withNewEntryId() }
+
+/**
+ * This item as a new queue entry: a new random [entryId], replacing any id it carried. Only the
+ * playback service calls this, for every item that enters the queue, so no two entries share an id.
+ */
+internal fun MediaItem.withNewEntryId(): MediaItem {
+    // A new Bundle: extras are never shared between items or modified in place.
+    val extras = Bundle(requestMetadata.extras ?: Bundle.EMPTY)
+    extras.putString(EXTRA_ENTRY_ID, UUID.randomUUID().toString())
+    return buildUpon().setRequestMetadata(requestMetadata.buildUpon().setExtras(extras).build()).build()
+}
 
 internal fun MediaItem.fileTitle(): String? = mediaMetadata.extras?.getString(EXTRA_FILE_TITLE)
 

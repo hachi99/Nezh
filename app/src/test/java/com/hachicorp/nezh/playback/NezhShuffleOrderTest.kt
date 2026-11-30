@@ -108,4 +108,69 @@ class NezhShuffleOrderTest {
         assertPermutation(t, 4)
         assertEquals(2, t.first())
     }
+
+    // Queue (base) order: A B C D E X = indices 0..5.
+    private val a = 0; private val b = 1; private val c = 2; private val d = 3; private val e = 4; private val x = 5
+
+    @Test
+    fun movingAnEntryInThePlayOrderPutsItRightAfterItsDestinationAndKeepsTheRestInOrder() {
+        // Play order A D B E C X, A playing: moving X right after A gives A X D B E C.
+        val o = NezhShuffleOrder.ofPlayOrder(intArrayOf(a, d, b, e, c, x), { current })
+        val moved = o.withMoved(from = o.positionOf(x), to = o.positionOf(a) + 1)
+        assertEquals(listOf(a, x, d, b, e, c), moved.traverse())
+        assertEquals("the order it was made from is unchanged", listOf(a, d, b, e, c, x), o.traverse())
+        // Media3 navigates the new order both ways.
+        assertEquals(listOf(c, e, b, d, x, a), generateSequence(moved.lastIndex) { moved.getPreviousIndex(it).takeIf { p -> p != C.INDEX_UNSET } }.toList())
+    }
+
+    @Test
+    fun aPlayNextInsertionGoesRightAfterTheGivenPositionAndOnlyOnce() {
+        current = a
+        // Play order A D B E C; "play next" after A: the next inserted entry (queue index 1) goes there.
+        val o = NezhShuffleOrder.ofPlayOrder(intArrayOf(a, d, b, e, c), { current })
+        o.placeNextInsertionAfter(0)
+        assertEquals("the order itself is unchanged", listOf(a, d, b, e, c), o.traverse())
+        val inserted = o.cloneAndInsert(1, 1) as NezhShuffleOrder
+        // Queue A X B C D E (X at 1, the others shifted): play order A X D B E C.
+        assertEquals(listOf(0, 1, 4, 2, 5, 3), inserted.traverse())
+        // Used once: the next insertion is random again, anywhere after the current entry.
+        val again = (inserted.cloneAndInsert(6, 1) as NezhShuffleOrder).traverse()
+        assertEquals(listOf(0, 1, 4, 2, 5, 3), again.filter { it != 6 })
+    }
+
+    @Test
+    fun entriesAddedLastPlayLastInTheOrderTheyWereAdded() {
+        current = a
+        var o = NezhShuffleOrder.ofPlayOrder(intArrayOf(a, d, b, e, c), { current })
+        // "Add to queue" three times: at the end of the queue (index 5, 6, 7) and of the play order.
+        for (newIndex in 5..7) {
+            o.placeNextInsertionAfter(o.length - 1)
+            o = o.cloneAndInsert(newIndex, 1) as NezhShuffleOrder
+        }
+        assertEquals("the others keep their order; the added ones last, in order", listOf(a, d, b, e, c, 5, 6, 7), o.traverse())
+    }
+
+    @Test
+    fun aPlacementNotUsedCanBeCleared() {
+        current = a
+        val o = NezhShuffleOrder.ofPlayOrder(intArrayOf(a, d, b, e, c), { current }, Random(3))
+        o.placeNextInsertionAfter(4)
+        o.clearNextInsertion()
+        // Random again: never before the current entry, and the others keep their order.
+        val t = (o.cloneAndInsert(5, 1) as NezhShuffleOrder).traverse()
+        assertEquals(a, t.first())
+        assertEquals(listOf(a, d, b, e, c), t.filter { it != 5 })
+    }
+
+    @Test
+    fun aMovedOrderKeepsWorkingAsTheQueueChanges() {
+        current = a
+        val moved = NezhShuffleOrder.ofPlayOrder(intArrayOf(a, d, b, e, c, x), { current }).let { it.withMoved(it.positionOf(x), 1) }
+        // Removing D (queue index 3) keeps the manual order of the rest; indices after it shift down.
+        assertEquals(listOf(0, 4, 1, 3, 2), (moved.cloneAndRemove(3, 4) as NezhShuffleOrder).traverse())
+        // An added entry goes somewhere after the current one; the manual order of the rest stays.
+        val added = (moved.cloneAndInsert(6, 1) as NezhShuffleOrder).traverse()
+        assertEquals(a, added.first())
+        assertEquals(listOf(a, x, d, b, e, c), added.filter { it != 6 })
+    }
 }

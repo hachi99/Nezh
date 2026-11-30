@@ -93,7 +93,7 @@ class LibraryListBenchmarkTest {
                 val state = LazyListState()
                 activity.setContent {
                     NezhTheme {
-                        LibraryTab(library, currentMediaId = null, onTrackClick = {}, onShuffleAll = {}, onAddToQueue = {}, onAddFolder = {}, listState = state)
+                        LibraryTab(library, currentMediaId = null, onTrackClick = {}, onShuffleAll = {}, onPlayNext = {}, onAddToQueue = {}, onAddFolder = {}, listState = state)
                     }
                     LaunchedEffect(Unit) {
                         repeat(30) { withFrameNanos { } } // settle

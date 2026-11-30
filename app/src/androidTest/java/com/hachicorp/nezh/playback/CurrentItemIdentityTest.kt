@@ -16,6 +16,7 @@ import com.hachicorp.nezh.library.TrackIdentity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -98,7 +99,8 @@ class CurrentItemIdentityTest {
     /** The production definition of the current queue entry. */
     private fun Player.entry(): Any? = currentQueueEntry()
 
-    private fun Track.item(): MediaItem = toMediaItem().buildUpon().setUri(uri).build()
+    /** As the playback service queues it: URI resolved and a new entry id. */
+    private fun Track.item(): MediaItem = toMediaItem().buildUpon().setUri(uri).build().withNewEntryId()
 
     /** The production player, with a recorder and the production reporter registered after it. */
     private fun start(vararg tracks: Track, extra: Player.Listener? = null): ExoPlayer = onMain {
@@ -130,6 +132,16 @@ class CurrentItemIdentityTest {
         assertEquals(listOf(Seen(Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED, untaggedA.id, entryBefore)), transitions.toList())
         assertEquals("same queue entry after the replacement", entryBefore, onMain { p.entry() })
         assertEquals("track reported once", listOf<String?>(untaggedA.id), reported.toList())
+    }
+
+    @Test
+    fun aMetadataOnlyUpdateKeepsTheEntryId() {
+        val p = start(untaggedA)
+        val idBefore = onMain { p.currentMediaItem?.entryId() }
+        assertNotNull(idBefore)
+        // The item itself is replaced: its own title becomes the file-name title.
+        waitUntil("item replaced") { p.currentMediaItem?.mediaMetadata?.title?.toString() == "a" }
+        assertEquals(idBefore, onMain { p.currentMediaItem?.entryId() })
     }
 
     @Test

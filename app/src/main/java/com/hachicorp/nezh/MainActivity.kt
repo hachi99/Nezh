@@ -32,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.hachicorp.nezh.library.LibraryNotice
 import com.hachicorp.nezh.library.LyricsReader
 import com.hachicorp.nezh.library.MusicLibrary
+import com.hachicorp.nezh.library.Track
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlayerConnection
 import com.hachicorp.nezh.playback.technicalInfo
@@ -70,11 +71,28 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.OpenDocumentTree()
                 ) { uri -> uri?.let(library::addFolder) }
 
+                /** Confirms a queue action on [track] with [message] (it takes the title). */
+                fun confirm(message: Int, track: Track) {
+                    val title = titleOrUntitled(track.title, getString(R.string.untitled_track))
+                    scope.launch {
+                        // One confirmation at a time: queueing several tracks must not queue snackbars.
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(getString(message, title), duration = SnackbarDuration.Short)
+                    }
+                }
+
                 val noticeText = libraryState.notice?.let { noticeText(it) }
                 LaunchedEffect(libraryState.notice) {
                     if (noticeText != null) {
                         snackbarHostState.showSnackbar(noticeText)
                         library.dismissNotice()
+                    }
+                }
+                // Once per refused edit; a newer refusal replaces the message instead of queueing it.
+                LaunchedEffect(playback.refusedEdit) {
+                    if (playback.refusedEdit != 0L) {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(getString(R.string.queue_changed_try_again), duration = SnackbarDuration.Short)
                     }
                 }
 
@@ -94,18 +112,11 @@ class MainActivity : ComponentActivity() {
                         val tracks = libraryState.tracks
                         lifecycleScope.launch { playerConnection.shuffleAll(tracks) }
                     },
+                    onPlayNext = { track ->
+                        if (playerConnection.playNext(track)) confirm(R.string.play_next_confirmation, track)
+                    },
                     onAddToQueue = { track ->
-                        if (playerConnection.addToQueue(track)) {
-                            val title = titleOrUntitled(track.title, getString(R.string.untitled_track))
-                            scope.launch {
-                                // One confirmation at a time: adding several tracks must not queue snackbars.
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    getString(R.string.added_to_queue, title),
-                                    duration = SnackbarDuration.Short,
-                                )
-                            }
-                        }
+                        if (playerConnection.addToQueue(track)) confirm(R.string.added_to_queue, track)
                     },
                     onRemoveFromQueue = { queue, index -> playerConnection.removeFromQueue(queue, index) },
                     onMoveInQueue = { queue, from, to -> playerConnection.moveInQueue(queue, from, to) },

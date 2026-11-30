@@ -2,6 +2,7 @@ package com.hachicorp.nezh.playback
 
 import android.content.ComponentName
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -148,6 +149,22 @@ class QueueOperationsTest {
     }
 
     private fun snapshot() = connection.state.value.queue
+
+    /** Entry ids of the UI queue; call on the main thread. */
+    private fun uiEntryIds(): List<String?> = snapshot().let { q -> (0 until q.size).map { q[it].entryId } }
+
+    /** Entry ids as another controller (the watcher) sees them; call on the main thread. */
+    private fun watcherEntryIds(): List<String?> = (0 until watcher.mediaItemCount).map { watcher.getMediaItemAt(it).entryId() }
+
+    /**
+     * Waits until the UI queue has [size] entries confirmed by the service, and returns their ids.
+     * Items added through the controller are shown at once, before the service confirms them; until
+     * then they have no entry id.
+     */
+    private fun confirmedEntryIds(size: Int): List<String> {
+        waitUntil("$size confirmed entries") { uiEntryIds().let { it.size == size && it.all { id -> id != null } } }
+        return onMain { uiEntryIds().map { it!! } }
+    }
 
     @Test
     fun loadingAQueueOfThousandsOfTracksDoesNotBlockTheMainThread() {
@@ -313,6 +330,56 @@ class QueueOperationsTest {
         assertEquals(ids("t1", "t2", "t3", "t4"), queueIds())
     }
 
+    // --- Queue entry identity --------------------------------------------------------------------
+
+    @Test
+    fun everyEntryHasItsOwnIdEvenWhenATrackIsQueuedSeveralTimes() {
+        playAndSettle(listOf(tracks[0], tracks[1], tracks[0], tracks[0]), 0)
+        onMain { assertTrue(connection.addToQueue(tracks[0])) }
+        waitUntil("added") { watcher.mediaItemCount == 5 }
+        val ids = confirmedEntryIds(5)
+        assertEquals(ids("t1", "t2", "t1", "t1", "t1"), queueIds())
+        assertEquals("one id per entry, duplicates included: $ids", 5, ids.toSet().size)
+        assertEquals("every controller sees the same ids", ids, onMain { watcherEntryIds() })
+    }
+
+    @Test
+    fun entriesKeepTheirIdsWhileTheQueueIsEdited() {
+        playAndSettle(tracks, 1)
+        val before = confirmedEntryIds(5)
+        onMain { assertTrue(connection.moveInQueue(snapshot(), 4, 2)) }
+        waitUntil("moved") { playerIds() == ids("t1", "t2", "t5", "t3", "t4") }
+        onMain { assertTrue(connection.removeFromQueue(snapshot(), 0)) }
+        waitUntil("removed") { watcher.mediaItemCount == 4 }
+        onMain { assertTrue(connection.addToQueue(tracks[1])) }
+        waitUntil("added") { watcher.mediaItemCount == 5 }
+        val after = confirmedEntryIds(5)
+        assertEquals("each entry kept its id", listOf(before[1], before[4], before[2], before[3]), after.take(4))
+        assertTrue("the added duplicate is a new entry", after[4] !in before)
+    }
+
+    @Test
+    fun aNewQueueHasNewIdsEvenForTheSameTracks() {
+        playAndSettle(tracks, 0)
+        val first = confirmedEntryIds(5)
+        playAndSettle(tracks, 0)
+        waitUntil("new queue confirmed") { uiEntryIds().let { ids -> ids.size == 5 && ids.none { it == null || it in first } } }
+    }
+
+    @Test
+    fun theServiceAssignsTheIdsAndAControllerCannotChooseThem() {
+        // Two items that claim the same id, sent by a controller.
+        val claimed = tracks.take(2).map { it.toMediaItem().claimingEntryId("chosen-by-controller") }
+        onMain { watcher.setMediaItems(claimed) }
+        val ids = confirmedEntryIds(2)
+        assertTrue("ids are not taken from the controller: $ids", ids.none { it == "chosen-by-controller" })
+        assertEquals("still one id per entry", 2, ids.toSet().size)
+    }
+
+    private fun MediaItem.claimingEntryId(id: String): MediaItem = buildUpon()
+        .setRequestMetadata(requestMetadata.buildUpon().setExtras(Bundle().apply { putString(EXTRA_ENTRY_ID, id) }).build())
+        .build()
+
     // --- Pruning the queue to the library (MainActivity.keepQueueWithinLibrary) -----------------
 
     private val folder = FolderKey(TestTreeProvider.AUTHORITY, "q")
@@ -344,7 +411,9 @@ class QueueOperationsTest {
         events.clear()
         val position = onMain { watcher.currentPosition }
         onMain { assertTrue(connection.addToQueue(tracks[4])) }
-        waitUntil("added") { watcher.mediaItemCount == 4 }
+        // Queue commands are not applied by the controller first: the UI shows the entry once the
+        // service has added it.
+        waitUntil("added") { watcher.mediaItemCount == 4 && snapshot().size == 4 }
         onMain { assertTrue(connection.moveInQueue(snapshot(), 3, 2)) }
         waitUntil("moved") { playerIds() == ids("t1", "t2", "t5", "t3") }
         onMain { assertTrue(connection.removeFromQueue(snapshot(), 0)) }

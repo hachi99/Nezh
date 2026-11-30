@@ -13,7 +13,6 @@
     <string name="repeat_off">Desactivado</string>
     <string name="repeat_all">Toda la cola</string>
     <string name="repeat_one">Una canción</string>
-    <string name="queue_shuffled_note">Aleatorio: la cola se muestra en el orden en que va a sonar. Para reordenarla, desactiva el aleatorio.</string>
     <string name="nothing_playing">Nada en reproducción</string>
     <string name="now_playing_indicator">Sonando ahora</string>
     <string name="untitled_track">Sin título</string>
@@ -36,6 +35,8 @@
     <string name="library_shuffle_all">Aleatorio</string>
     <string name="library_shuffle_all_description">Reproducir toda la biblioteca en orden aleatorio</string>
     <string name="action_track_options">Opciones de «%1$s»</string>
+    <string name="action_play_next">Reproducir a continuación</string>
+    <string name="play_next_confirmation">Se reproducirá a continuación: %1$s</string>
     <string name="action_add_to_queue">Agregar a la cola</string>
     <string name="added_to_queue">Agregada a la cola: %1$s</string>
     <string name="index_jump_to">Ir a las canciones con %1$s</string>
@@ -49,6 +50,7 @@
         <item quantity="other">A continuación · %1$d</item>
     </plurals>
     <string name="queue_upcoming_empty">No hay canciones a continuación.</string>
+    <string name="queue_changed_try_again">La cola cambió; inténtalo de nuevo</string>
     <string name="action_clear_upcoming">Limpiar</string>
     <string name="clear_upcoming_title">¿Quitar las canciones que siguen?</string>
     <string name="clear_upcoming_message">La canción actual seguirá sonando. Los archivos no se borran.</string>

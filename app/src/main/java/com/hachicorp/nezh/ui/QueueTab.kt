@@ -50,8 +50,8 @@ internal data class QueueActions(
 )
 
 /**
- * An upcoming item being dragged: [from] is its queue index in [queue], the snapshot shown when
- * the drag began; [dy] the drag distance in pixels.
+ * An upcoming item being dragged: [from] is its position in the list of [queue], the snapshot shown
+ * when the drag began; [dy] the drag distance in pixels.
  */
 @Stable
 private class QueueDrag(val from: Int, val queue: QueueSnapshot) {
@@ -68,10 +68,13 @@ private const val KEY_UPCOMING = "upcoming"
  * The queue in playback order: earlier tracks, the current one, and the upcoming ones.
  *
  * - Upcoming tracks can be removed, reordered (long press and drag; move up/down for TalkBack)
- *   and cleared. Earlier tracks can be removed. The current track is never removed or moved here,
+ *   and cleared, with shuffle on or off: the list is the order that plays, so a move changes what
+ *   plays next. Earlier tracks can be removed. The current track is never removed or moved here,
  *   so these edits never interrupt playback.
+ * - Reordering waits while a shuffle change is on its way ([shuffleChanging]): the list still
+ *   shows the order being replaced.
  * - Opens scrolled to the current track.
- * - Rows are keyed by queue position (a track may be queued twice); only visible rows are built.
+ * - Rows are keyed by position in the list (a track may be queued twice); only visible rows are built.
  */
 @Composable
 internal fun QueueTab(
@@ -80,21 +83,20 @@ internal fun QueueTab(
     trackInfo: (String) -> Track?,
     actions: QueueActions,
     modifier: Modifier = Modifier,
+    shuffleChanging: Boolean = false,
 ) {
     if (queue.isEmpty()) {
         EmptyMessage(text = stringResource(R.string.queue_empty), modifier = modifier)
         return
     }
     // Rows follow the play order: the queue order, or the shuffle order when shuffle is on. List
-    // positions below are play positions; order[position] is the queue index of that row.
+    // positions below are play positions; order[position] is the index in [queue] of that row.
     val order = queue.playOrder
-    val shuffled = queue.shuffled
     val currentPos = if (currentIndex >= 0) order.indexOf(currentIndex) else -1
     val previousCount = currentPos.coerceAtLeast(0)
     val firstUpcoming = currentPos + 1 // 0 when there is no current item
     val upcomingCount = (queue.size - firstUpcoming).coerceAtLeast(0)
-    // Reordering moves tracks in the queue; with shuffle on that would not change what plays next.
-    val canReorder = !shuffled && upcomingCount > 1
+    val canReorder = upcomingCount > 1 && !shuffleChanging
     val rowPx = with(LocalDensity.current) { TrackRowHeight.toPx() }
     val haptics = LocalHapticFeedback.current
 
@@ -105,6 +107,7 @@ internal fun QueueTab(
     var drag by remember { mutableStateOf<QueueDrag?>(null) }
     // A queue change or a track change ends a drag: its indices may no longer be valid. Until this
     // runs (after the frame), [positions] already ignores a drag that does not match the queue.
+    // (When reordering stops being offered, the gesture itself restarts: see pointerInput.)
     LaunchedEffect(queue, currentIndex) { drag = null }
     var confirmClear by remember { mutableStateOf(false) }
     // After clearing, the shorter list would otherwise settle wherever it fits, often away from
@@ -121,7 +124,7 @@ internal fun QueueTab(
     fun positions(d: QueueDrag): DragPositions? =
         dragPositions(d.queue, queue, d.from, d.dy, rowPx, firstUpcoming, queue.size)
 
-    /** Queue index shown at upcoming position [slot] while an item is dragged over the list. */
+    /** Position in [order] of the row shown at upcoming position [slot] while an item is dragged over the list. */
     fun sourceAt(slot: Int): Int {
         val p = drag?.let(::positions) ?: return slot
         return dragSourceAt(slot, p.from, p.target)
@@ -145,15 +148,16 @@ internal fun QueueTab(
     LazyColumn(
         state = listState,
         userScrollEnabled = drag == null,
-        modifier = modifier.pointerInput(queue, firstUpcoming, rowPx) {
+        // Restarted when reordering stops or starts being offered: a drag in progress is cancelled.
+        modifier = modifier.pointerInput(queue, firstUpcoming, rowPx, canReorder) {
             detectDragGesturesAfterLongPress(
                 onDragStart = { offset ->
-                    val index = listState.layoutInfo.visibleItemsInfo
+                    val position = listState.layoutInfo.visibleItemsInfo
                         .firstOrNull { offset.y.toInt() in it.offset until it.offset + it.size }
                         ?.key as? Int
-                    if (index != null && index >= firstUpcoming && canReorder) {
+                    if (position != null && position >= firstUpcoming && canReorder) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        drag = QueueDrag(index, queue).also { it.pointerY = offset.y }
+                        drag = QueueDrag(position, queue).also { it.pointerY = offset.y }
                     }
                 },
                 onDrag = { change, amount ->
@@ -211,16 +215,6 @@ internal fun QueueTab(
                 }
             }
         }
-        if (shuffled && upcomingCount > 0) {
-            item(contentType = "note") {
-                Text(
-                    text = stringResource(R.string.queue_shuffled_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-        }
         if (upcomingCount == 0) {
             item(contentType = "empty") {
                 Text(
@@ -233,8 +227,9 @@ internal fun QueueTab(
         }
         items(count = upcomingCount, key = { firstUpcoming + it }, contentType = { "track" }) { offset ->
             val slot = firstUpcoming + offset
-            val index = if (shuffled) order[slot] else sourceAt(slot)
-            val dragging = drag?.takeIf { it.from == index && positions(it) != null }
+            val source = sourceAt(slot)
+            val index = order[source]
+            val dragging = drag?.takeIf { it.from == source && positions(it) != null }
             QueueRow(
                 queue = queue,
                 index = index,
@@ -242,8 +237,8 @@ internal fun QueueTab(
                 trackInfo = trackInfo,
                 onClick = { if (drag == null) actions.onPlay(index) },
                 onRemove = { actions.onRemove(queue, index) },
-                onMoveUp = if (canReorder && index > firstUpcoming) ({ actions.onMove(queue, index, index - 1) }) else null,
-                onMoveDown = if (canReorder && index < queue.size - 1) ({ actions.onMove(queue, index, index + 1) }) else null,
+                onMoveUp = if (canReorder && slot > firstUpcoming) ({ actions.onMove(queue, slot, slot - 1) }) else null,
+                onMoveDown = if (canReorder && slot < queue.size - 1) ({ actions.onMove(queue, slot, slot + 1) }) else null,
                 reorderable = canReorder,
                 dragged = dragging != null,
                 modifier = if (dragging != null) {
@@ -280,9 +275,9 @@ internal fun QueueTab(
 }
 
 /**
- * Position the item dragged from queue index [from] would drop at, after moving [dy] pixels with
+ * Position the item dragged from position [from] would drop at, after moving [dy] pixels with
  * rows [rowPx] tall: whole rows, kept within the upcoming tracks [firstUpcoming, size).
- * Indices are queue indices; they equal play positions because reordering is off with shuffle.
+ * Positions are places in the list, which shows the order that plays (shuffle on or off).
  */
 internal fun dragTarget(from: Int, dy: Float, rowPx: Float, firstUpcoming: Int, size: Int): Int =
     (from + (dy / rowPx).roundToInt()).coerceIn(firstUpcoming, size - 1)
@@ -291,7 +286,7 @@ internal fun dragTarget(from: Int, dy: Float, rowPx: Float, firstUpcoming: Int, 
 internal data class DragPositions(val from: Int, val target: Int)
 
 /**
- * The drag of queue index [from], begun on the snapshot [startedOn], as positions in [current];
+ * The drag of position [from], begun on the snapshot [startedOn], as positions in [current];
  * null when it no longer applies: the queue changed since it began (indices may now point to other
  * tracks or past the end), or [from] is not an upcoming track any more. The target is clamped to
  * the upcoming tracks, so both positions are always valid indices of [current].
@@ -310,7 +305,7 @@ internal fun dragPositions(
 }
 
 /**
- * Queue index shown at position [slot] while the item at [from] is held over [target]: the held
+ * Position whose row is shown at position [slot] while the item at [from] is held over [target]: the held
  * item at the target, the rows in between shifted by one toward the gap it left, others unchanged.
  */
 internal fun dragSourceAt(slot: Int, from: Int, target: Int): Int = when {

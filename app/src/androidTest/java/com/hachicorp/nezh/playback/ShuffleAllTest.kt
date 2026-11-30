@@ -6,10 +6,12 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hachicorp.nezh.library.FolderKey
+import com.hachicorp.nezh.playback.PlayerConnection.Companion.showsConfirmedQueue
 import com.hachicorp.nezh.library.TestTreeProvider
 import com.hachicorp.nezh.library.Track
 import com.hachicorp.nezh.library.TrackIdentity
@@ -66,24 +68,30 @@ class ShuffleAllTest {
         onMain {
             watcher.stop()
             watcher.clearMediaItems()
-            watcher.shuffleModeEnabled = false
             watcher.repeatMode = Player.REPEAT_MODE_OFF
         }
+        resetShuffle()
         waitUntil("connected") { connection.state.value.connection == ConnectionStatus.CONNECTED }
     }
 
     @After
     fun tearDown() {
+        if (::watcher.isInitialized) resetShuffle()
         onMain {
             if (::watcher.isInitialized) {
                 watcher.stop()
                 watcher.clearMediaItems()
-                watcher.shuffleModeEnabled = false
                 watcher.release()
             }
             if (::connection.isInitialized) connection.disconnect()
         }
         context.contentResolver.call(Uri.parse("content://${TestTreeProvider.AUTHORITY}"), TestTreeProvider.METHOD_SET, "", null)
+    }
+
+    /** Shuffle off, through the queue command channel (the only way); waits for the result. */
+    private fun resetShuffle() {
+        val result = onMain { watcher.requestShuffle(false) }.get(10, TimeUnit.SECONDS)
+        assertEquals(SessionResult.RESULT_SUCCESS, result.resultCode)
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -128,6 +136,27 @@ class ShuffleAllTest {
             timeline.getFirstWindowIndex(/* shuffleModeEnabled= */ true), onMain { watcher.currentMediaItemIndex },
         )
         waitUntil("the UI state shows shuffle on") { connection.state.value.shuffleEnabled }
+    }
+
+    @Test
+    fun shuffleIsTurnedOnOnlyOnceTheServiceConfirmedTheNewQueue() {
+        playOther(paused = false)
+        // Number of the first player update (as another controller receives them) that shows each.
+        var updates = 0
+        var queueUpdate = 0
+        var shuffleUpdate = 0
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                updates++
+                if (queueUpdate == 0 && player.mediaItemCount == library.size && player.showsConfirmedQueue()) queueUpdate = updates
+                if (shuffleUpdate == 0 && player.shuffleModeEnabled) shuffleUpdate = updates
+            }
+        }
+        onMain { watcher.addListener(listener) }
+        shuffleAll(library)
+        assertShufflingTheWholeLibrary()
+        onMain { watcher.removeListener(listener) }
+        assertTrue("the new queue ($queueUpdate) before shuffle ($shuffleUpdate)", queueUpdate in 1 until shuffleUpdate)
     }
 
     @Test

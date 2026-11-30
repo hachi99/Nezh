@@ -25,6 +25,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -148,8 +149,14 @@ internal fun MiniPlayerBar(playback: PlaybackUiState, actions: PlayerActions, on
                 modifier = Modifier.size(32.dp),
             )
         }
-        IconButton(onClick = actions.onNext, modifier = Modifier.padding(end = 4.dp)) {
-            Icon(painterResource(R.drawable.ic_skip_next), stringResource(R.string.action_next), tint = accent)
+        // As in Now Playing: only when the player has somewhere to go next.
+        IconButton(onClick = actions.onNext, enabled = playback.canSkipToNext, modifier = Modifier.padding(end = 4.dp)) {
+            // Disabled: the button's own disabled color, as Nezh's other disabled controls.
+            Icon(
+                painterResource(R.drawable.ic_skip_next),
+                stringResource(R.string.action_next),
+                tint = if (playback.canSkipToNext) accent else LocalContentColor.current,
+            )
         }
     }
 }
@@ -195,6 +202,7 @@ internal fun NowPlayingScreen(
                     onClearUpcoming = actions.onClearUpcoming,
                 ),
                 modifier = Modifier.fillMaxWidth().fillMaxSize(),
+                shuffleChanging = playback.shuffleChanging,
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -327,7 +335,8 @@ private fun NowPlayingDetails(playback: PlaybackUiState, hasTrack: Boolean, acti
                 modifier = Modifier.size(32.dp),
             )
         }
-        IconButton(onClick = actions.onNext, enabled = enabled) {
+        // Only when the player has somewhere to go next (its own command availability).
+        IconButton(onClick = actions.onNext, enabled = enabled && playback.canSkipToNext) {
             Icon(painterResource(R.drawable.ic_skip_next), stringResource(R.string.action_next), modifier = Modifier.size(32.dp))
         }
         RepeatButton(playback.repeatMode, enabled, actions.onCycleRepeat)

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -81,8 +82,9 @@ class PlaybackErrorRecoveryTest {
             watcher.stop()
             watcher.clearMediaItems()
             watcher.repeatMode = Player.REPEAT_MODE_OFF
-            watcher.shuffleModeEnabled = false
         }
+        // Shuffle off, through the queue command channel (the only way).
+        assertEquals(SessionResult.RESULT_SUCCESS, onMain { watcher.requestShuffle(false) }.get(10, TimeUnit.SECONDS).resultCode)
         waitUntil("connected") { connection.state.value.connection == ConnectionStatus.CONNECTED }
     }
 

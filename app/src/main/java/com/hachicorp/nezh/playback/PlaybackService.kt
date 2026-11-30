@@ -7,15 +7,19 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -24,6 +28,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import androidx.media3.datasource.DataSourceBitmapLoader
 import com.hachicorp.nezh.MainActivity
 import com.hachicorp.nezh.NezhApplication
@@ -59,6 +64,52 @@ class PlaybackService : MediaSessionService() {
     /** Owns the "playback stopped by an error" state; the session only reads it. Player thread only. */
     private var errorRecovery: ErrorRecovery? = null
 
+    /** The player itself, for Nezh's own queue changes (the session sees it through [SessionPlayer]). Player thread only. */
+    private var player: ExoPlayer? = null
+
+    /** Where "play next" inserts. Player thread only. */
+    private val anchor = PlayNextAnchor()
+
+    /** The queue in the order that plays: queue indices in that order and the current entry's place in it. */
+    private class PlayOrder(val shuffle: NezhShuffleOrder?, val order: IntArray, val current: Int, private val timeline: Timeline) {
+        private val window = Timeline.Window()
+        fun entryIdAt(index: Int): String? = timeline.getWindow(index, window).mediaItem.entryId()
+    }
+
+    /** [player]'s [PlayOrder]; null if shuffle is on with an order that is not Nezh's. Player thread. */
+    private fun playOrderOf(player: ExoPlayer): PlayOrder? {
+        val shuffle = if (player.shuffleModeEnabled) shuffleOrderOf(player) ?: return null else null
+        val order = shuffle?.playOrderArray() ?: IntArray(player.mediaItemCount) { it }
+        val current = shuffle?.positionOf(player.currentMediaItemIndex) ?: player.currentMediaItemIndex
+        return PlayOrder(shuffle, order, current, player.currentTimeline)
+    }
+
+    @OptIn(UnstableApi::class) // shuffleOrder
+    private fun shuffleOrderOf(player: ExoPlayer): NezhShuffleOrder? =
+        player.shuffleOrder as? NezhShuffleOrder ?: run {
+            Log.e(TAG, "The shuffle order is not Nezh's")
+            null
+        }
+
+    /**
+     * Keeps the "play next" block to entries still to come: when another entry becomes current, the
+     * members it reached or jumped past leave it, so going back later does not make them "next" again.
+     * Player thread, like the queue commands, so a later "play next" sees the block already updated.
+     */
+    private inner class PlayNextBlockKeeper(private val player: ExoPlayer) : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (anchor.members.isEmpty()) return
+            // The queue was emptied (removed or cleared): nothing is left to come, and there is no
+            // order to look the current entry up in.
+            if (player.currentTimeline.isEmpty) {
+                anchor.clear()
+                return
+            }
+            val playing = playOrderOf(player) ?: return
+            anchor.currentChanged(playing.order, playing.current, playing::entryIdAt)
+        }
+    }
+
     @OptIn(UnstableApi::class) // setBitmapLoader
     override fun onCreate() {
         super.onCreate()
@@ -67,10 +118,11 @@ class PlaybackService : MediaSessionService() {
         // The session must exist when onCreate returns (onGetSession follows right away), so the
         // main thread waits for it; this is the same work it used to do itself.
         mediaSession = onPlayerThread {
-            val player = buildNezhPlayer(this, playbackThread.looper)
+            val player = buildNezhPlayer(this, playbackThread.looper).also { player = it }
             player.addListener(ErrorRecovery(player).also { errorRecovery = it })
             player.addListener(CurrentTrackReporter { id -> (application as NezhApplication).library.onPlaybackTrackChanged(id) })
-            MediaSession.Builder(this, player)
+            player.addListener(PlayNextBlockKeeper(player))
+            MediaSession.Builder(this, SessionPlayer(player))
                 .setCallback(SessionCallback())
                 .setSessionActivity(createSessionActivity())
                 .setBitmapLoader(createBitmapLoader())
@@ -168,8 +220,16 @@ class PlaybackService : MediaSessionService() {
                     .setAvailableSessionCommands(
                         MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                             .add(GET_ERROR_COMMAND)
+                            .add(SET_SHUFFLE_COMMAND)
+                            .add(MOVE_ENTRY_COMMAND)
+                            .add(PLAY_NEXT_COMMAND)
+                            .add(ADD_TO_QUEUE_COMMAND)
+                            .add(REMOVE_ENTRIES_COMMAND)
+                            .add(CLEAR_UPCOMING_COMMAND)
+                            .add(PLAY_ENTRY_COMMAND)
                             .build()
                     )
+                    .setAvailablePlayerCommands(NEZH_PLAYER_COMMANDS)
                     .build()
             }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
@@ -184,14 +244,270 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (customCommand.customAction == ACTION_GET_ERROR && isTrusted(controller)) {
-                val extras = errorRecovery?.stoppedBy?.toBundle() ?: Bundle.EMPTY
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, extras))
+            if (!isTrusted(controller)) return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            val result = when (customCommand.customAction) {
+                ACTION_GET_ERROR -> SessionResult(SessionResult.RESULT_SUCCESS, errorRecovery?.stoppedBy?.toBundle() ?: Bundle.EMPTY)
+                ACTION_SET_SHUFFLE -> queueCommand { setShuffle(it, args) }
+                ACTION_MOVE_ENTRY -> queueCommand { moveEntry(it, args) }
+                ACTION_PLAY_NEXT -> queueCommand { insert(it, args, playNext = true) }
+                ACTION_ADD_TO_QUEUE -> queueCommand { insert(it, args, playNext = false) }
+                ACTION_REMOVE_ENTRIES -> queueCommand { removeEntries(it, args) }
+                ACTION_CLEAR_UPCOMING -> queueCommand { clearUpcoming(it, args) }
+                ACTION_PLAY_ENTRY -> queueCommand { playEntry(it, args) }
+                else -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
             }
-            return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            return Futures.immediateFuture(result)
         }
 
-        /** Defense in depth: external controllers do not have the commands that reach this. */
+        /**
+         * Runs a queue command on the player itself. Custom commands run one after another on the
+         * player thread, in the order they were sent, so each one sees the queue the previous one left.
+         */
+        private fun queueCommand(command: (ExoPlayer) -> SessionResult): SessionResult {
+            val player = player
+            if (Looper.myLooper() != playbackThread.looper || player == null) {
+                Log.e(TAG, "Queue command outside the player thread or without a player; ignored")
+                return SessionResult(SessionError.ERROR_UNKNOWN)
+            }
+            return command(player)
+        }
+
+        /**
+         * The one way to turn shuffle on or off (Nezh's controllers do not have the standard command;
+         * see [NEZH_PLAYER_COMMANDS]), so it is ordered with every other queue command.
+         */
+        private fun setShuffle(player: ExoPlayer, args: Bundle): SessionResult {
+            if (!args.containsKey(EXTRA_SHUFFLE_ENABLED)) return SessionResult(SessionError.ERROR_BAD_VALUE)
+            val enabled = args.getBoolean(EXTRA_SHUFFLE_ENABLED)
+            // The order "play next" followed is no longer the one that plays.
+            if (enabled != player.shuffleModeEnabled) anchor.clear()
+            // Turning it on starts a new order from the current track (ShuffleFromCurrentTrack).
+            player.shuffleModeEnabled = enabled
+            return SessionResult(SessionResult.RESULT_SUCCESS)
+        }
+
+        /**
+         * Moves an upcoming entry to right after another one ([EXTRA_AFTER_ENTRY_ID]; absent: right
+         * after the current entry), both named by entry id, in the order that plays: the queue order,
+         * or with shuffle the shuffle order, leaving the queue order as it is. Everything is checked
+         * here, against the queue as it is now: the controller's view may be outdated.
+         * Refused (ERROR_INVALID_STATE) if shuffle is not as the controller expected, an entry is gone,
+         * or the move would touch the current entry or the history. Success says whether it changed
+         * anything ([EXTRA_CHANGED]).
+         */
+        @OptIn(UnstableApi::class) // shuffleOrder, setShuffleOrder
+        private fun moveEntry(player: ExoPlayer, args: Bundle): SessionResult {
+            val entryId = args.getString(EXTRA_COMMAND_ENTRY_ID)
+            if (entryId == null || !args.containsKey(EXTRA_EXPECT_SHUFFLE)) return SessionResult(SessionError.ERROR_BAD_VALUE)
+            val start = SystemClock.elapsedRealtime()
+            val shuffled = player.shuffleModeEnabled
+            if (shuffled != args.getBoolean(EXTRA_EXPECT_SHUFFLE)) return refused("move", "shuffle is ${if (shuffled) "on" else "off"}")
+            val from = player.indexOfEntry(entryId) ?: return refused("move", "entry not in the queue")
+            val afterId = args.getString(EXTRA_AFTER_ENTRY_ID)
+            val after = if (afterId == null) player.currentMediaItemIndex else player.indexOfEntry(afterId) ?: return refused("move", "destination not in the queue")
+            // Positions in the order that plays: queue indices, or places in the shuffle order.
+            val order = if (shuffled) {
+                player.shuffleOrder as? NezhShuffleOrder ?: run {
+                    Log.e(TAG, "The shuffle order is not Nezh's; move refused")
+                    return SessionResult(SessionError.ERROR_UNKNOWN)
+                }
+            } else null
+            fun position(index: Int) = order?.positionOf(index) ?: index
+            val plan = planMove(player.mediaItemCount, position(player.currentMediaItemIndex), position(from), position(after))
+            val planned = SystemClock.elapsedRealtime()
+            when (plan) {
+                MovePlan.Refused -> return refused("move", "not an upcoming move")
+                MovePlan.Unchanged -> return succeeded(changed = false)
+                is MovePlan.Move ->
+                    if (order != null) player.setShuffleOrder(order.withMoved(plan.from, plan.to))
+                    else player.moveMediaItem(plan.from, plan.to)
+            }
+            anchor.entryChanged(entryId)
+            val end = SystemClock.elapsedRealtime()
+            Log.i(PlayerConnection.PERF_TAG, "moveEntry items=${player.mediaItemCount} shuffled=$shuffled findMs=${planned - start} applyMs=${end - planned}")
+            return succeeded(changed = true)
+        }
+
+        /**
+         * "Play next" ([playNext]) or "add to queue": one item ([EXTRA_ITEM], a MediaItem bundle),
+         * prepared here as every item entering the queue is (URI, new entry id).
+         * - Play next: right after the last upcoming entry of the "play next" block, else right after
+         *   the current entry (see [PlayNextAnchor]); in the queue, and with shuffle also in the
+         *   shuffle order, every existing entry keeping its relative order. It joins the block.
+         * - Add to queue: at the end of the queue, and with shuffle also at the end of the shuffle
+         *   order, so several additions play last in the order they were made. The block is not
+         *   affected.
+         * With no queue, or a finished one, the item starts playing, as choosing music in Nezh does
+         * when nothing is queued.
+         */
+        @OptIn(UnstableApi::class) // MediaItem.fromBundle
+        private fun insert(player: ExoPlayer, args: Bundle, playNext: Boolean): SessionResult {
+            val start = SystemClock.elapsedRealtime()
+            val sent = args.getBundle(EXTRA_ITEM)?.let { runCatching { MediaItem.fromBundle(it) }.getOrNull() }
+            val item = sent?.preparedForQueue() ?: return SessionResult(SessionError.ERROR_BAD_VALUE)
+            val prepared = SystemClock.elapsedRealtime()
+            when {
+                player.mediaItemCount == 0 -> {
+                    // It plays now: nothing is left to come, so nothing is "next".
+                    anchor.clear()
+                    player.setMediaItem(item)
+                    player.prepare()
+                    player.play()
+                }
+                player.playbackState == Player.STATE_ENDED -> {
+                    // Otherwise "play" would restart the finished last track instead of the new one.
+                    player.addMediaItem(item)
+                    player.seekToDefaultPosition(player.mediaItemCount - 1)
+                    player.play()
+                }
+                playNext -> {
+                    if (!insertNext(player, item)) return SessionResult(SessionError.ERROR_UNKNOWN)
+                    anchor.inserted(checkNotNull(item.entryId()))
+                }
+                else -> if (!insertLast(player, item)) return SessionResult(SessionError.ERROR_UNKNOWN)
+            }
+            val end = SystemClock.elapsedRealtime()
+            Log.i(
+                PlayerConnection.PERF_TAG,
+                "${if (playNext) "playNext" else "addToQueue"} items=${player.mediaItemCount} shuffled=${player.shuffleModeEnabled} " +
+                    "prepareMs=${prepared - start} applyMs=${end - prepared}",
+            )
+            return succeeded(changed = true)
+        }
+
+        /** Inserts [item] where "play next" goes (see [insert]); false if the shuffle order is not Nezh's. */
+        private fun insertNext(player: ExoPlayer, item: MediaItem): Boolean {
+            val playing = playOrderOf(player) ?: return false
+            val after = anchor.insertAfter(playing.order, playing.current, playing::entryIdAt)
+            // In the queue too, right after that entry: without shuffle the two orders are one.
+            insertAt(player, index = playing.order[after] + 1, item, playing.shuffle, playsAfter = after)
+            return true
+        }
+
+        /** Inserts [item] last, in the queue and with shuffle in the shuffle order; false if that order is not Nezh's. */
+        private fun insertLast(player: ExoPlayer, item: MediaItem): Boolean {
+            val shuffle = if (player.shuffleModeEnabled) shuffleOrderOf(player) ?: return false else null
+            insertAt(player, index = player.mediaItemCount, item, shuffle, playsAfter = player.mediaItemCount - 1)
+            return true
+        }
+
+        /**
+         * Inserts [item] at queue [index]; with [shuffle], it plays right after position [playsAfter]
+         * of the shuffle order. The order is told before the insertion, so the player reaches the
+         * final order in that one change (no second change to set the order afterwards).
+         */
+        private fun insertAt(player: ExoPlayer, index: Int, item: MediaItem, shuffle: NezhShuffleOrder?, playsAfter: Int) {
+            shuffle?.placeNextInsertionAfter(playsAfter)
+            try {
+                player.addMediaItem(index, item)
+            } finally {
+                shuffle?.clearNextInsertion()
+            }
+        }
+
+        /**
+         * Removes the entries named in [EXTRA_ENTRY_IDS]; with [EXTRA_KEEP_CURRENT] (the default)
+         * never the current one. Entries no longer in the queue are ignored; refused if none is left
+         * to remove. Removed entries leave the "play next" block.
+         */
+        private fun removeEntries(player: ExoPlayer, args: Bundle): SessionResult {
+            val ids = args.getStringArray(EXTRA_ENTRY_IDS)?.toHashSet() ?: return SessionResult(SessionError.ERROR_BAD_VALUE)
+            val keepCurrent = args.getBoolean(EXTRA_KEEP_CURRENT, true)
+            val current = player.currentMediaItemIndex
+            val timeline = player.currentTimeline
+            val window = Timeline.Window()
+            val indices = (0 until timeline.windowCount).filter { i ->
+                timeline.getWindow(i, window).mediaItem.entryId() in ids && !(keepCurrent && i == current)
+            }
+            if (indices.isEmpty()) return refused("remove", "no such entry, or only the current one")
+            removeIndices(player, indices)
+            ids.forEach(anchor::entryChanged)
+            return succeeded(changed = true)
+        }
+
+        /**
+         * Removes every entry after the current one in the order that plays (the shuffle order with
+         * shuffle); the current entry keeps playing. Refused if the current entry is not
+         * [EXTRA_EXPECT_CURRENT] (when given): the user cleared what followed another one.
+         */
+        private fun clearUpcoming(player: ExoPlayer, args: Bundle): SessionResult {
+            val expected = args.getString(EXTRA_EXPECT_CURRENT)
+            if (player.mediaItemCount == 0) return refused("clear", "empty queue")
+            if (expected != null && player.currentMediaItem?.entryId() != expected) return refused("clear", "the current entry changed")
+            anchor.clear()
+            val upcoming = ArrayList<Int>()
+            val timeline = player.currentTimeline
+            var i = timeline.getNextWindowIndex(player.currentMediaItemIndex, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            while (i != C.INDEX_UNSET) {
+                upcoming += i
+                i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            }
+            if (upcoming.isEmpty()) return succeeded(changed = false)
+            removeIndices(player, upcoming)
+            return succeeded(changed = true)
+        }
+
+        /** Plays the entry [EXTRA_COMMAND_ENTRY_ID] from its start; refused if it is gone. */
+        private fun playEntry(player: ExoPlayer, args: Bundle): SessionResult {
+            val entryId = args.getString(EXTRA_COMMAND_ENTRY_ID) ?: return SessionResult(SessionError.ERROR_BAD_VALUE)
+            val index = player.indexOfEntry(entryId) ?: return refused("play", "entry not in the queue")
+            player.seekToDefaultPosition(index)
+            // Also after an error or a stop: prepare an idle player.
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+            player.play()
+            return succeeded(changed = true)
+        }
+
+        /** Removes queue [indices], highest first, in as few contiguous ranges as possible. */
+        private fun removeIndices(player: Player, indices: List<Int>) {
+            val sorted = indices.sortedDescending()
+            var i = 0
+            while (i < sorted.size) {
+                val high = sorted[i]
+                var low = high
+                while (i + 1 < sorted.size && sorted[i + 1] == low - 1) {
+                    i++
+                    low = sorted[i]
+                }
+                player.removeMediaItems(low, high + 1)
+                i++
+            }
+        }
+
+        /** The queue changed since the controller saw it: the edit is refused, nothing changes. */
+        private fun refused(edit: String, reason: String): SessionResult {
+            Log.i(TAG, "Queue $edit refused: $reason")
+            return SessionResult(SessionError.ERROR_INVALID_STATE)
+        }
+
+        private fun succeeded(changed: Boolean) =
+            SessionResult(SessionResult.RESULT_SUCCESS, Bundle().apply { putBoolean(EXTRA_CHANGED, changed) })
+
+        /**
+         * A new queue: once its items are accepted, nothing in it was chosen to play next. Runs on
+         * the player thread, before the player gets the new items.
+         */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
+            Futures.transform(
+                super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs),
+                { accepted ->
+                    anchor.clear()
+                    accepted
+                },
+                MoreExecutors.directExecutor(),
+            )
+
+        /**
+         * Every item entering the queue passes here (onSetMediaItems delegates to it): its URI is
+         * resolved and it gets a new entry id, whatever id the controller sent.
+         * Defense in depth: external controllers do not have the commands that reach this.
+         */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -203,13 +519,14 @@ class PlaybackService : MediaSessionService() {
                     UnsupportedOperationException("Adding media items is not allowed for this controller")
                 )
             }
+            val start = SystemClock.elapsedRealtime()
             val resolved = mediaItems.map { item ->
-                val uri = item.requestMetadata.mediaUri
+                item.preparedForQueue()
                     ?: return Futures.immediateFailedFuture(
                         IllegalArgumentException("Media item has no URI")
                     )
-                item.buildUpon().setUri(uri).build()
             }
+            Log.i(PlayerConnection.PERF_TAG, "addItems items=${resolved.size} playerMs=${SystemClock.elapsedRealtime() - start}")
             return Futures.immediateFuture(resolved.toMutableList())
         }
     }
@@ -358,6 +675,28 @@ class PlaybackService : MediaSessionService() {
         internal const val ACTION_ITEM_SKIPPED = "com.hachicorp.nezh.ITEM_SKIPPED"
         internal const val ACTION_PLAYBACK_STOPPED = "com.hachicorp.nezh.PLAYBACK_STOPPED"
         internal const val ACTION_GET_ERROR = "com.hachicorp.nezh.GET_ERROR"
+        internal const val ACTION_SET_SHUFFLE = "com.hachicorp.nezh.SET_SHUFFLE"
+        internal const val EXTRA_SHUFFLE_ENABLED = "enabled"
+        internal const val ACTION_MOVE_ENTRY = "com.hachicorp.nezh.MOVE_ENTRY"
+        internal const val ACTION_PLAY_NEXT = "com.hachicorp.nezh.PLAY_NEXT"
+        internal const val ACTION_ADD_TO_QUEUE = "com.hachicorp.nezh.ADD_TO_QUEUE"
+        internal const val ACTION_REMOVE_ENTRIES = "com.hachicorp.nezh.REMOVE_ENTRY"
+        internal const val ACTION_CLEAR_UPCOMING = "com.hachicorp.nezh.CLEAR_UPCOMING"
+        internal const val ACTION_PLAY_ENTRY = "com.hachicorp.nezh.PLAY_ENTRY"
+        /** The entry a command is about (MOVE_ENTRY, PLAY_ENTRY). */
+        internal const val EXTRA_COMMAND_ENTRY_ID = "entryId"
+        /** The entries REMOVE_ENTRY removes. */
+        internal const val EXTRA_ENTRY_IDS = "entryIds"
+        /** REMOVE_ENTRY: keep the current entry even if named (default true; pruning removes it too). */
+        internal const val EXTRA_KEEP_CURRENT = "keepCurrent"
+        /** CLEAR_UPCOMING: the current entry the user saw. */
+        internal const val EXTRA_EXPECT_CURRENT = "expectCurrent"
+        /** PLAY_NEXT, ADD_TO_QUEUE: the item, as MediaItem.toBundle() (its URI in the request metadata). */
+        internal const val EXTRA_ITEM = "item"
+        internal const val EXTRA_AFTER_ENTRY_ID = "afterEntryId"
+        internal const val EXTRA_EXPECT_SHUFFLE = "expectShuffle"
+        /** In a successful MOVE_ENTRY result: false when the entry already was there. */
+        internal const val EXTRA_CHANGED = "changed"
         internal const val EXTRA_TITLE = "title"
         internal const val EXTRA_KIND = "kind"
         internal const val EXTRA_STAGE = "stage"
@@ -370,12 +709,32 @@ class PlaybackService : MediaSessionService() {
         internal val PLAYBACK_STOPPED_COMMAND = SessionCommand(ACTION_PLAYBACK_STOPPED, Bundle.EMPTY)
         /** Nezh UI → session: returns the error that stopped playback, if any. */
         internal val GET_ERROR_COMMAND = SessionCommand(ACTION_GET_ERROR, Bundle.EMPTY)
+        /** Nezh UI → session: turns shuffle on or off ([EXTRA_SHUFFLE_ENABLED]); see [setShuffle]. */
+        internal val SET_SHUFFLE_COMMAND = SessionCommand(ACTION_SET_SHUFFLE, Bundle.EMPTY)
+        /** Nezh UI → session: moves an upcoming entry; see moveEntry. */
+        internal val MOVE_ENTRY_COMMAND = SessionCommand(ACTION_MOVE_ENTRY, Bundle.EMPTY)
+        /** Nezh UI → session: queue commands by entry id; see insert, removeEntries, clearUpcoming, playEntry. */
+        internal val PLAY_NEXT_COMMAND = SessionCommand(ACTION_PLAY_NEXT, Bundle.EMPTY)
+        internal val ADD_TO_QUEUE_COMMAND = SessionCommand(ACTION_ADD_TO_QUEUE, Bundle.EMPTY)
+        internal val REMOVE_ENTRIES_COMMAND = SessionCommand(ACTION_REMOVE_ENTRIES, Bundle.EMPTY)
+        internal val CLEAR_UPCOMING_COMMAND = SessionCommand(ACTION_CLEAR_UPCOMING, Bundle.EMPTY)
+        internal val PLAY_ENTRY_COMMAND = SessionCommand(ACTION_PLAY_ENTRY, Bundle.EMPTY)
 
         /**
          * What external controllers (system UI, lock screen, Bluetooth, cars, other apps) may do:
          * transport controls plus the read-only state needed to display what is playing.
          */
-        private val EXTERNAL_PLAYER_COMMANDS: Player.Commands = externalPlayerCommands()
+        internal val EXTERNAL_PLAYER_COMMANDS: Player.Commands = externalPlayerCommands()
+
+        /**
+         * What Nezh's own controllers (its UI and the media notification) may do: everything but the
+         * standard shuffle command, so shuffle only changes through [SET_SHUFFLE_COMMAND].
+         */
+        @OptIn(UnstableApi::class)
+        internal val NEZH_PLAYER_COMMANDS: Player.Commands =
+            MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                .remove(Player.COMMAND_SET_SHUFFLE_MODE)
+                .build()
 
         @OptIn(UnstableApi::class)
         private fun externalPlayerCommands(): Player.Commands = Player.Commands.Builder()
@@ -397,6 +756,68 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 }
+
+/**
+ * The player as the session shows it to every controller (Nezh's UI, the notification, external
+ * controllers). Moving items is refused here: moves go through MOVE_ENTRY, which checks them. Media3
+ * has no separate command to forbid moves (they share COMMAND_CHANGE_MEDIA_ITEMS with adding and
+ * removing), so everything else passes through unchanged. Nezh moves items on the ExoPlayer itself.
+ */
+private class SessionPlayer(player: Player) : ForwardingPlayer(player) {
+    override fun moveMediaItem(currentIndex: Int, newIndex: Int) = refuse()
+    override fun moveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int) = refuse()
+
+    private fun refuse() {
+        Log.w("PlaybackService", "Standard move refused: queue moves go through MOVE_ENTRY")
+    }
+}
+
+/** Asks the session to move entry [entryId] to right after [afterEntryId] (null: after the current entry). */
+internal fun MediaController.requestMove(entryId: String, afterEntryId: String?, expectShuffle: Boolean): ListenableFuture<SessionResult> =
+    sendCustomCommand(
+        PlaybackService.MOVE_ENTRY_COMMAND,
+        Bundle().apply {
+            putString(PlaybackService.EXTRA_COMMAND_ENTRY_ID, entryId)
+            if (afterEntryId != null) putString(PlaybackService.EXTRA_AFTER_ENTRY_ID, afterEntryId)
+            putBoolean(PlaybackService.EXTRA_EXPECT_SHUFFLE, expectShuffle)
+        },
+    )
+
+/** Asks the session to insert [item] to play next ([playNext]) or at the end of the queue. */
+@OptIn(UnstableApi::class) // MediaItem.toBundle
+internal fun MediaController.requestInsert(item: MediaItem, playNext: Boolean): ListenableFuture<SessionResult> =
+    sendCustomCommand(
+        if (playNext) PlaybackService.PLAY_NEXT_COMMAND else PlaybackService.ADD_TO_QUEUE_COMMAND,
+        Bundle().apply { putBundle(PlaybackService.EXTRA_ITEM, item.toBundle()) },
+    )
+
+/** Asks the session to remove the entries [entryIds]; [keepCurrent]: never the current one. */
+internal fun MediaController.requestRemove(entryIds: List<String>, keepCurrent: Boolean = true): ListenableFuture<SessionResult> =
+    sendCustomCommand(
+        PlaybackService.REMOVE_ENTRIES_COMMAND,
+        Bundle().apply {
+            putStringArray(PlaybackService.EXTRA_ENTRY_IDS, entryIds.toTypedArray())
+            putBoolean(PlaybackService.EXTRA_KEEP_CURRENT, keepCurrent)
+        },
+    )
+
+/** Asks the session to remove every entry after the current one, if it still is [expectCurrent]. */
+internal fun MediaController.requestClearUpcoming(expectCurrent: String?): ListenableFuture<SessionResult> =
+    sendCustomCommand(
+        PlaybackService.CLEAR_UPCOMING_COMMAND,
+        Bundle().apply { if (expectCurrent != null) putString(PlaybackService.EXTRA_EXPECT_CURRENT, expectCurrent) },
+    )
+
+/** Asks the session to play the entry [entryId]. */
+internal fun MediaController.requestPlayEntry(entryId: String): ListenableFuture<SessionResult> =
+    sendCustomCommand(PlaybackService.PLAY_ENTRY_COMMAND, Bundle().apply { putString(PlaybackService.EXTRA_COMMAND_ENTRY_ID, entryId) })
+
+/** Asks the session to turn shuffle on or off: the only way for Nezh's controllers (see PlaybackService). */
+internal fun MediaController.requestShuffle(enabled: Boolean): ListenableFuture<SessionResult> =
+    sendCustomCommand(
+        PlaybackService.SET_SHUFFLE_COMMAND,
+        Bundle().apply { putBoolean(PlaybackService.EXTRA_SHUFFLE_ENABLED, enabled) },
+    )
 
 /** A classified error, as sent to Nezh's UI. */
 data class PlaybackErrorReport(

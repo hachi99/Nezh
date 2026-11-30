@@ -321,6 +321,7 @@ The project already includes:
 - Queue and shuffle functionality.
 - ALAC decoding fallback for devices without native support.
 - A third-party licenses screen.
+- A library-wide "Aleatorio" action that replaces the queue with the entire music library, enables shuffle, and starts at a random track (`PlayerConnection.shuffleAll`).
 
 Do not implement these features again without first inspecting their current implementation.
 
@@ -328,9 +329,76 @@ Do not implement these features again without first inspecting their current imp
 
 The following work exists as uncommitted changes in the working tree. It is not yet integrated through Git and must not be described as committed or released:
 
-- A library-wide "Aleatorio" action that replaces the queue with the entire music library, enables shuffle, and starts at a random track (`PlayerConnection.shuffleAll`). It includes related UI and tests.
-- Changes to the playback screen layout (`NowPlaying`).
-- `third_party/java-alac-decoder/SOURCE.md` (ALAC provenance documentation, referenced in Section 4) is untracked.
+- Advanced queue management, implemented in stages. Progress:
+  - Stage 1 (completed and approved): a unique id (UUID) for every queue entry, assigned by `PlaybackService` and exposed as `QueueItem.entryId`.
+  - Stage 2 (completed and approved): serialized channel of custom session commands, and shuffle moved to it (`SET_SHUFFLE`). Trusted controllers no longer have the standard shuffle command.
+  - Stage 3 (completed and approved): manual reordering through `MOVE_ENTRY` (entry ids, relative destination, `expectShuffle`). Without shuffle it moves the playlist; with shuffle it changes only `NezhShuffleOrder`. Standard moves are refused by the session's `ForwardingPlayer`. The UI shows moves optimistically (correlated by `opSeq`) and a snackbar when one is refused.
+    - Dragging with shuffle on was deferred to stage 5, which now implements it.
+  - Stage 4 (completed and approved): "Reproducir a continuación" and "Agregar a la cola" in each song's menu (only those two actions), and queue edits by entry id.
+    - `PLAY_NEXT` inserts right after the play-next anchor while it is upcoming, else right after the current entry, in the queue and in the shuffle order. Existing entries keep their relative order. (In stage 5 the single anchor became the play-next block described below.)
+    - `ADD_TO_QUEUE` appends to the end of the queue and, with shuffle, to the end of the play order. Consecutive additions keep their order, and the anchor is not affected.
+    - With an empty or finished queue, both start playing the song.
+    - Remove, clear upcoming, tapping a queue row, and library pruning use `REMOVE_ENTRY`, `CLEAR_UPCOMING` and `PLAY_ENTRY` by entry id. Replacing the queue, transport controls and repeat stay standard Media3 commands.
+    - Insertions with shuffle place the new entry through a one-time `NezhShuffleOrder.NextInsertion` placement, set on the player thread right before `addMediaItem`.
+    - The Next buttons in Now Playing and `MiniPlayerBar` use `PlaybackUiState.canSkipToNext`, which is Media3's own `COMMAND_SEEK_TO_NEXT` availability. It follows the queue, shuffle and repeat (Repeat All wraps around; Repeat One does not count).
+    - Validated on the emulators and, for the song menu with a real library, on the owner's Moto G7 Plus (`SongMenuOnLibraryTest`, which skips when the library is empty).
+    - Known and not yet investigated:
+      - `QueueDragUiTest.aRefusedMoveShowsOneMessageAndTheQueueShowsThePlayersOrder` has failed on the first run after an emulator cold boot.
+      - `UnicodePlaybackTest.everyUnicodeCombinationIsIndexedWithItsOwnTextAndActuallyPlays` fails intermittently in full playback-package runs (metadata stage).
+      - "Play next" with shuffle produces one more Timeline update than without shuffle in large queues; its cause is not proven.
+  - Stage 5 (completed and approved, with fixes C1 and `QueueCommandChannelTest`): manual reordering with shuffle on, and the final queue screen. The final technical audit found no known blocking defect and rated it "apto con reservas"; the reservations are listed below.
+    - `QueueTab` offers dragging and the accessibility actions "Subir"/"Bajar" in both modes. The list always shows the order that plays. With shuffle on, a move changes only `NezhShuffleOrder`, never the base playlist. The current song cannot be moved.
+    - The note asking to turn shuffle off in order to reorder was removed, together with its string (`queue_shuffled_note`).
+    - `PlayerConnection.moveInQueue` takes positions in the list shown (`QueueSnapshot.shownOrder()`, pending optimistic moves included) in both modes.
+      - It finds the current entry's position in that order; with shuffle on, that is not `currentMediaItemIndex`.
+      - It translates a drop with the pure function `dropAfter` (`QueueMoves.kt`): the destination is computed on the order without the moved entry, so it matches `planMove` in the service.
+      - It sends `expectShuffle = snapshot.shuffled`.
+    - While a shuffle change is on its way (`PlaybackUiState.shuffleChanging`: the shown shuffle mode differs from the snapshot's), the screen shows no drag handle and offers no gesture and no "Subir"/"Bajar". `moveInQueue` refuses the move, and the service keeps checking `expectShuffle`. `canReorder` is a `pointerInput` key, so a drag in progress is cancelled when the change starts.
+    - Turning shuffle off restores the base order from the current song. Moves made only while shuffling are discarded, removed songs do not come back, and songs already played while shuffling may be upcoming again. Turning shuffle on again makes a new random order.
+    - Removal is unchanged: `REMOVE_ENTRY` by entry id in both modes, the current song protected, history removal kept, and no optimistic view for removals.
+    - The play-next block: `PlayNextAnchor` holds an ordered list of entry ids instead of a single anchor.
+      - `PLAY_NEXT` inserts after the block member that is upcoming and latest in the play order. The block need not be contiguous. With no upcoming member, it inserts right after the current entry.
+      - A member leaves the block when it is moved by hand (wherever it lands) or removed, library pruning included.
+      - A member also leaves when it stops being upcoming: it plays, or playback jumps past it. `PlayNextBlockKeeper` (`onMediaItemTransition`, player thread) does this, so going back does not bring it back. Repeat One does not change the block.
+      - Moving other songs, and `ADD_TO_QUEUE`, do not change membership.
+      - The block is emptied when shuffle changes, by `CLEAR_UPCOMING`, by an accepted queue replacement (`onSetMediaItems`), when a song starts playing in an empty queue, and when the queue becomes empty (fix C1).
+    - Fix C1 (crash when the queue is emptied):
+      - Defect: with shuffle on and a non-empty block, emptying the queue made `PlayNextBlockKeeper.onMediaItemTransition` call `NezhShuffleOrder.positionOf` on an empty order. The `ArrayIndexOutOfBoundsException` on `NezhPlayback` crashed the app.
+      - Two paths triggered it: `REMOVE_ENTRY` with `keepCurrent = false` (library pruning), and the standard `clearMediaItems()`. Media3 reports the transition synchronously, inside the call that empties the queue, before `entryChanged` runs.
+      - Fix: if the timeline is empty, the listener empties the block and returns without looking up any position. Only that listener changed; `NezhShuffleOrder` and `PlayNextAnchor` did not.
+      - Regression tests in `QueueInsertTest`:
+        - Two tests remove every entry or clear the queue. Both crashed the app before the fix, with the same stack trace, and both pass after it.
+        - A third removes the current song without emptying the queue. It passed before and after the fix; that path never crashed.
+        - The tests also check that, after the queue is emptied, "Agregar a la cola" plays, "Reproducir a continuación" goes right after the current song, and an added song goes last.
+      - Every other call to `positionOf` runs only with a non-empty queue (`insertNext`, and `moveEntry` after `indexOfEntry`). Checked by inspection.
+    - Fix in `QueueCommandChannelTest.customCommandsRunInTheOrderTheyWereSent` (test only):
+      - The test failed intermittently (7/30 and 14/30 in isolated runs, with and without C1): the last result was missing from the list.
+      - Cause: Guava's `AbstractFuture.complete()` releases the threads waiting in `get()` before it runs the listeners. The test read the list before the last listener had run. Media3's future is a Guava `AbstractFuture`.
+      - Fix: the test waits until all 21 results are recorded, then checks the exact FIFO order `[0..20]` and the final shuffle state as before. After the fix it passed 30/30 in isolated runs.
+      - This was a race in the test, not in production: it could only cause false failures, never false passes.
+    - Validation of the final code, on emulators only:
+      - JVM tests: 211/211.
+      - Playback package (API 37): 121/121.
+      - UI package (API 29): 33 run, 32 passed, 1 skipped (`SongMenuOnLibraryTest`, which skips when the emulator's library is empty).
+      - `assembleRelease` (R8) and `lintVitalRelease` pass. They last ran after fix C1; after the test-only change Gradle reported them up to date.
+      - The installed APKs match the final build (same hash).
+    - Residual risks and limitations:
+      - Not verified on physical hardware, nor with real TalkBack: "Subir"/"Bajar" were invoked through semantics.
+      - No tests were run against the release (R8) APK.
+      - No test can observe the block being emptied on queue replacement (`onSetMediaItems`), because entry ids are never reused. It is defense in depth.
+      - A theoretical race, not reproduced and present since stage 4: a "Reproducir a continuación" that arrives within milliseconds of a track ending could land before the new current song. It is inherent to Media3's asynchronous model.
+      - Accepted without action: minor findings M1–M5 from the audit (a list copy per transition, `shuffleChanging` with an empty queue, field order, a JVM test that uses repeated ids, a log message).
+      - Intermittent failures, not yet investigated:
+        - `UnicodePlaybackTest` (listed under stage 4).
+        - `QueueDragUiTest` after an emulator cold boot (listed under stage 4).
+        - `FormatCompatibilityTest.formatMatrix` failed once (three MP3s "no se reproduce completo") during a run that overlapped a Gradle build on the host, and passed when repeated without that load. The suspected cause is host load; this is not proven.
+      - Do not run Gradle builds on the host while instrumented tests are running.
+    - Deviations from the `SKILL.md` process in stages 1–5, recorded as they happened:
+      - TDD: the stage 5 JVM tests were written before the code, but were not run to see them fail. The instrumented and UI tests were written after the code. Only the C1 regression tests were seen failing for the expected reason before the fix.
+      - The `crapper`, `dryer` and `mutator` tools do not exist in the repository or the environment and were not used. No CRAP or duplication measurement was made.
+      - Mutation testing was manual only. Nine hand-picked mutants: 6 in `QueueMoves.kt` (5 killed, 1 equivalent), 2 in `QueueTab` (killed), and the removal of `PlayNextBlockKeeper` (killed by 2 instrumented tests). There was no systematic sweep.
+      - The log of actions and reasons was kept only partially, in the reports.
+  - No commits have been made for this feature. The owner will integrate the whole feature in a single commit once all its stages are done.
 
 Do not discard, overwrite, or rework this work unless the task requires it. Before relying on it, check `git status` to confirm whether it has been committed since this document was written.
 

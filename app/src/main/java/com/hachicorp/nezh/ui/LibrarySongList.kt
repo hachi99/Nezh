@@ -111,6 +111,7 @@ internal fun LibrarySongList(
     currentMediaId: String?,
     onTrackClick: (Int) -> Unit,
     onShuffleAll: () -> Unit,
+    onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     listState: LazyListState,
     modifier: Modifier = Modifier,
@@ -138,6 +139,7 @@ internal fun LibrarySongList(
                         menuOpen = menuFor == track.id,
                         onOpenMenu = { menuFor = track.id },
                         onCloseMenu = { menuFor = null },
+                        onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
                     )
                 }
@@ -230,6 +232,7 @@ private fun SongRow(
     menuOpen: Boolean,
     onOpenMenu: () -> Unit,
     onCloseMenu: () -> Unit,
+    onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
 ) {
     val nowPlaying = if (isCurrent) stringResource(R.string.now_playing_indicator) else null
@@ -291,7 +294,15 @@ private fun SongRow(
                 )
             }
             if (menuOpen) {
+                // Only queue actions: tapping the song already plays it.
                 DropdownMenu(expanded = true, onDismissRequest = onCloseMenu) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_play_next)) },
+                        onClick = {
+                            onCloseMenu()
+                            onPlayNext(track)
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_add_to_queue)) },
                         onClick = {

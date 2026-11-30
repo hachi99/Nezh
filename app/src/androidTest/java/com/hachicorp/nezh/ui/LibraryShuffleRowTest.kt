@@ -52,6 +52,7 @@ class LibraryShuffleRowTest {
                     currentMediaId = null,
                     onTrackClick = { clickedTracks += it },
                     onShuffleAll = { shuffles++ },
+                    onPlayNext = {},
                     onAddToQueue = {},
                     listState = listState,
                 )
