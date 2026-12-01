@@ -74,10 +74,17 @@ class SectionStoreTest {
         val layout = SectionLayout.Default.moved(0, 4).withVisible(SEARCH, false)
         store.setLayout(layout)
         store.setLastVisited(MORE)
+        // SharedPreferences replaces the file when it writes (it can be missing for an instant), and
+        // the two writes may land separately: read the whole file again until it has the last one.
+        fun read(): String = try { file.readText() } catch (_: java.io.FileNotFoundException) { "" }
+        fun String.stored(key: String) = Regex("""<string name="$key">([^<]*)</string>""").find(this)?.groupValues?.get(1)
         val deadline = System.currentTimeMillis() + 5_000
-        fun stored(key: String) = Regex("""<string name="$key">([^<]*)</string>""").find(if (file.exists()) file.readText() else "")?.groupValues?.get(1)
-        while (stored("last_visited") != MORE.key && System.currentTimeMillis() < deadline) Thread.sleep(20)
-        assertEquals(SectionSettings(layout, MORE), decodeSections(stored("order"), stored("hidden"), stored("last_visited")))
+        var xml = read()
+        while (xml.stored("last_visited") != MORE.key && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            xml = read()
+        }
+        assertEquals(SectionSettings(layout, MORE), decodeSections(xml.stored("order"), xml.stored("hidden"), xml.stored("last_visited")))
     }
 
     @Test

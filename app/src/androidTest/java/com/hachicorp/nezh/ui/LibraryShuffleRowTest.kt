@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.hachicorp.nezh.R
 import com.hachicorp.nezh.library.FolderKey
 import com.hachicorp.nezh.library.LibraryState
 import com.hachicorp.nezh.library.Track
@@ -63,7 +64,7 @@ class LibraryShuffleRowTest {
     @Test
     fun theShuffleRowIsTheFirstRowAndStartsShuffleAll() {
         show()
-        val row = compose.onNodeWithText("Aleatorio")
+        val row = compose.onNodeWithText(uiText(R.string.library_shuffle_all))
         row.assertIsDisplayed().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         val rowBounds = row.getUnclippedBoundsInRoot()
         val firstHeader = compose.onAllNodesWithText("A").onFirst().getUnclippedBoundsInRoot()
@@ -82,7 +83,7 @@ class LibraryShuffleRowTest {
     fun theAlphabetIndexStillJumpsToTheLetterHeader() {
         show()
         // C is not near the end, so its header can become the first visible row.
-        compose.onNodeWithContentDescription("Ir a las canciones con C").performClick()
+        compose.onNodeWithContentDescription(uiText(R.string.index_jump_to, "C")).performClick()
         compose.waitForIdle()
         // Shuffle row + header A + 10 tracks -> header C at 12.
         assertEquals(12, listState.firstVisibleItemIndex)

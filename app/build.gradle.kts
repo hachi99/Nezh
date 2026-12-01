@@ -20,6 +20,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Nezh is in English (default) and Spanish. Only these languages are packaged, also from the
+    // libraries (Media3's notification, Compose's built-in accessibility texts...), so with any
+    // other system language every text falls back to English instead of mixing languages.
+    androidResources {
+        localeFilters += listOf("en", "es")
+    }
+
     buildTypes {
         release {
             optimization {

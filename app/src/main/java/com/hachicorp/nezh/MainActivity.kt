@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
                 val duration = track?.durationMs ?: playerConnection.durationMs().takeIf { it > 0 }
                 val uri = playerConnection.currentDocumentUri()
                 val size = uri?.let { withContext(Dispatchers.IO) { documentSize(it) } }
-                technicalInfo(format, track?.relativePath ?: track?.title, size, duration)
+                technicalInfo(format, track?.relativePath ?: track?.title, size, duration) { id, args -> getString(id, *args) }
             },
         )
     }

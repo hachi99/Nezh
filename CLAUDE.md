@@ -65,7 +65,10 @@ These versions describe the known project baseline. Always inspect the actual Gr
 These are current design decisions. Changing any of them requires approval (Section 3).
 
 - **Dependency wiring:** manual, without a DI framework. `NezhApplication` creates the app-wide objects lazily (database, artwork cache, `MusicLibrary`) and owns an application `CoroutineScope` with a `SupervisorJob`. Do not introduce Hilt, Koin, or another DI framework without approval.
-- **UI state:** there is currently no Jetpack `ViewModel` and no Navigation Compose. `MusicLibrary` lives in `NezhApplication` and survives Activity recreation; `MainActivity` creates the `PlayerConnection`. Adopting `ViewModel` or Navigation Compose is an architecture change and requires approval, even when a roadmap item (search, artist/album browsing) seems to call for it.
+- **UI state:** there is currently no Jetpack `ViewModel` and no Navigation Compose.
+  - `MusicLibrary` and `SectionStore` (the bar's sections) live in `NezhApplication` and survive Activity recreation. `MainActivity` creates the `PlayerConnection`.
+  - The main navigation is a single saveable `Destination` value held by `PlayerScreen` (see "Main navigation" in Section 8).
+  - Adopting `ViewModel` or Navigation Compose is an architecture change and requires approval, even when a roadmap item (search, artist/album browsing) seems to call for it.
 - **Playback process model:**
   - `PlaybackService` is an exported `MediaSessionService` running as a `mediaPlayback` foreground service, so system UI, notifications, Bluetooth, and other media controllers can bind to it.
   - The player and the `MediaSession` live on a dedicated `HandlerThread` (`NezhPlayback`), accessed through `playerHandler`. Every access to the player or the session, and every player and session callback, happens on that thread.
@@ -324,12 +327,16 @@ The project already includes:
 - ALAC decoding fallback for devices without native support.
 - A third-party licenses screen.
 - A library-wide "Aleatorio" action that replaces the queue with the entire music library, enables shuffle, and starts at a random track (`PlayerConnection.shuffleAll`).
+- Advanced in-session queue management, committed in `d07dd04` (details below).
+- Now Playing's segmented seek bar and the cover gestures (lyrics, track swipes, rewind / fast-forward), committed in `937d656` (details below).
+- The main navigation: a bottom bar with six sections and the Más screen, committed in `a87970b` (details below).
+- Automatic English/Spanish localization (see "Language and localization"). It was implemented after `a87970b`; check `git status` / `git log` to see whether it has been committed.
 
 Do not implement these features again without first inspecting their current implementation.
 
-### Implemented in the working tree, pending Git integration
+### Advanced queue management (committed in `d07dd04`)
 
-The following work exists as uncommitted changes in the working tree. It is not yet integrated through Git and must not be described as committed or released:
+The feature was implemented in five stages and integrated by the owner in a single commit. Its decisions, validation, residual risks and process deviations, as recorded at approval:
 
 - Advanced queue management, implemented in stages. Progress:
   - Stage 1 (completed and approved): a unique id (UUID) for every queue entry, assigned by `PlaybackService` and exposed as `QueueItem.entryId`.
@@ -400,24 +407,66 @@ The following work exists as uncommitted changes in the working tree. It is not 
       - The `crapper`, `dryer` and `mutator` tools do not exist in the repository or the environment and were not used. No CRAP or duplication measurement was made.
       - Mutation testing was manual only. Nine hand-picked mutants: 6 in `QueueMoves.kt` (5 killed, 1 equivalent), 2 in `QueueTab` (killed), and the removal of `PlayNextBlockKeeper` (killed by 2 instrumented tests). There was no systematic sweep.
       - The log of actions and reasons was kept only partially, in the reports.
-  - No commits have been made for this feature. The owner will integrate the whole feature in a single commit once all its stages are done.
+  - The owner integrated the whole feature in a single commit, `d07dd04`, after approving stages 1–5.
 
-Do not discard, overwrite, or rework this work unless the task requires it. Before relying on it, check `git status` to confirm whether it has been committed since this document was written.
+### Now Playing: seek bar and cover gestures (committed in `937d656`)
+
+The owner dropped the static waveform (roadmap item 5) on 2026-12-01 in favor of this design. Do not reopen PCM analysis or waveform work unless the owner asks for it.
+
+- Seek bar (`ui/SegmentedSeekBar.kt`, "Retro Accent"):
+  - It replaces the Material `Slider` in `PositionBar`.
+  - Segments are 4 dp wide, with a 2 dp gap, 14 dp tall, inside a 48 dp touch area. Played segments use `colorScheme.primary`; pending segments use `outlineVariant`.
+  - Tapping or dragging seeks once, on release. A cancelled gesture (delivered by Compose as an already-consumed release) does not seek. Accessibility services can set the progress.
+- Cover gestures (`ui/PlaybackGestures.kt`, `coverGestures`): one recognizer, so one touch is never two gestures. The cover is split into three thirds, and the zone is that of the touch-down point.
+  - A tap in the center third shows or hides the lyrics. A tap in a side third does nothing; a hold in the center third does nothing.
+  - A hold in the left third rewinds; a hold in the right third fast-forwards. Movement after the hold has started is ignored.
+  - A horizontal swipe from any zone changes the track. **Swipe left = next track, swipe right = previous track.** The owner confirmed this direction twice on 2026-12-01; if a request says otherwise, ask before changing it.
+  - A swipe needs at least 64 dp of travel, at least 400 dp/s of velocity at release, and a horizontal distance of at least twice the vertical one. It uses `seekToNextMediaItem` / `seekToPreviousMediaItem` (never a restart of the current track), gated by `canSkipToNext` / `canSkipToPreviousTrack`.
+  - Scanning (`TrackScan`) starts at 4× real time, doubles every second, and is capped at 32×. It seeks once every 200 ms, only within the same queue entry (`seekWithinEntry`), and stops 1 s before the end so the track never changes. It never touches play/pause.
+  - Accessibility custom actions "Retroceder" / "Avanzar" step 10 s.
+- The gesture loop outlives recompositions and track changes, so its callbacks must read the current state through `rememberUpdatedState`.
+
+### Main navigation (committed in `a87970b`)
+
+- The bottom bar (`SectionBar` in `ui/MainNavigation.kt`) has six sections: Música, Artistas, Álbumes, Playlists, Buscar and Más.
+  - The five normal sections can be hidden, all five at once included.
+  - Más can never be hidden, but it can be reordered like the others.
+  - The full order of the six sections is kept.
+- The model lives in `ui/Sections.kt`. `SectionLayout` can only be built valid: all six sections exactly once, and Más never hidden.
+- Persistence: `SectionStore` (SharedPreferences file `sections`) stores the order, the hidden sections and the last section visited.
+  - It is read once on a background thread; the screen waits for it.
+  - Each section is stored with a fixed key (`Section.key`). Never change those keys: doing so would lose every user's configuration.
+  - Damaged stored values are repaired, not fatal.
+- Start: the last section visited if it is still in the bar; else Música; else Más.
+- Más lists, in this order:
+  - the hidden sections, a group shown only when there are any;
+  - Editar secciones;
+  - Carpetas de música (the SAF folder management, unchanged);
+  - the license notice.
+- Pages opened from Más keep Más selected in the bar, and Back returns to Más. A hidden section opened from Más is shown normally but stays hidden.
+- Editar secciones: a switch per normal section; Más shows "Siempre visible". A long press and drag reorders a row, reusing the queue's drag math. "Subir" / "Bajar" are offered to accessibility services.
+- The mini player is unchanged and sits right above the bar in every section. Changing section never touches playback, the queue, shuffle, repeat or the play-next block (`MainNavigationPlayerTest`).
+- The bar keeps every label whole:
+  - Labels shrink down to 10 sp (scaled by the user's font size).
+  - If they still do not fit, or an item would be narrower than 48 dp, the bar scrolls sideways.
+  - The bar does not scroll by itself to show the selected section.
+- Artistas, Álbumes, Playlists and Buscar are placeholders (an icon and one line, no controls) until their own milestones.
+- The bar's new icons are Material Design icons (Apache 2.0), the source already acknowledged in the license notice. Each file names its icon.
 
 ### Current development priorities
 
 The product owner determines the order of work. The known roadmap includes:
 
 1. Playback reliability and format compatibility.
-2. Library-wide shuffle and advanced in-session queue management.
-3. Playback screen visual improvements.
+2. Library-wide shuffle and advanced in-session queue management (implemented; see above).
+3. Playback screen visual improvements (the segmented seek bar and the cover gestures are implemented; see above).
 4. Persistent playback queue: restore the queue, current track, and playback position after the app process dies, including Media3 playback resumption for system and Bluetooth controls. This is a separate task from in-session queue management, and its storage strategy requires approval.
-5. Static per-track waveform visualization.
-6. Library search.
-7. Artist and album browsing.
+5. ~~Static per-track waveform visualization.~~ Dropped by the owner on 2026-12-01 in favor of the segmented seek bar.
+6. Library search. The Buscar section exists as a placeholder.
+7. Artist and album browsing. The Artistas and Álbumes sections exist as placeholders.
 8. Playlist improvements and iTunes XML synchronization.
 9. GitHub Releases-based application updates.
-10. Automatic Spanish/English localization.
+10. Automatic Spanish/English localization (implemented; see "Language and localization").
 11. GitHub-based CI/CD.
 
 Other planned capabilities include sleep timer, favorites, listening history, and additional playback controls.
@@ -426,13 +475,29 @@ Do not start roadmap items unless explicitly assigned.
 
 ### Language and localization
 
-- Spanish is currently the base language. UI strings in `app/src/main/res/values/strings.xml` are written in Spanish, and there are no other locale resource folders yet.
-- Spanish/English localization (roadmap item 10) is pending. Until it is assigned, add new user-visible strings in Spanish to `values/strings.xml`. Do not hardcode user-visible text in composables.
+Nezh is localized in English and Spanish (roadmap item 10). The language follows the Android system language through Android's own resource selection. There is no in-app language selector or setting, and none may be added without approval.
+
+- `app/src/main/res/values/strings.xml`: English, the default. It is the fallback for every language without a translation.
+- `app/src/main/res/values-es/strings.xml`: Spanish, for every Spanish region (es, es-MX, es-ES...).
+- `app/build.gradle.kts` sets `androidResources.localeFilters` to `en` and `es`, so the APK packages only these languages, also from the libraries (Media3's notification, Compose's built-in accessibility texts). With any other system language, every text is in English. Keep this list in step with the languages Nezh supports.
+- Every new user-visible string goes into both files, with the same name and the same format arguments. `StringResourcesTest` (JVM) enforces this.
+  - Spanish plurals need the quantities `one`, `many` and `other` (CLDR); English plurals need `one` and `other`.
+  - `app_name` is `translatable="false"` and exists only in the default file.
+- Do not hardcode user-visible text in Kotlin or Compose, including content descriptions and accessibility labels. Text built in non-UI code receives it from resources; see `StringLookup` in `TechnicalInfo.kt`.
+- Use format arguments and plurals instead of concatenating sentence fragments. Numbers formatted through resources follow the region's convention: es-MX uses a decimal point, es-ES a comma.
+- Not translated, on purpose:
+  - license texts, their document titles and copyright notices;
+  - codec, container and unit names;
+  - technical error codes;
+  - user content and music metadata.
+- Instrumented tests find UI text through its resource (`uiText(R.string.…)` in androidTest), never through a literal in one language, so they pass in any device language. `LocalizationTest` checks which language Android picks for each system language. The emulators normally run en-US.
 - Code, comments, identifiers, logs, and technical documentation are written in English.
 
-### Static waveform requirements
+### Static waveform requirements (dropped)
 
-The planned waveform is a static representation of each track, not a real-time equalizer.
+The owner dropped this item on 2026-12-01 in favor of the segmented seek bar. The requirements below are kept only as a record, in case the owner reopens it. Do not implement them unless the owner explicitly asks for it.
+
+The planned waveform was a static representation of each track, not a real-time equalizer.
 
 Its intended behavior:
 
@@ -504,6 +569,26 @@ Do not ask the project owner to perform tests that can reasonably be performed t
 - `tools/README.md` documents the format compatibility matrix and library-scan benchmarks, including the `adb logcat` tags used to read their results.
 - `tools/library-bench/generate_library.sh` creates files on the device. Use it only on an emulator, as its documentation states.
 - Instrumented format tests depend on the decoders available on each device. When reporting results, state the device or emulator and API level used.
+
+### Test devices
+
+- Emulators:
+  - `Nezh_API_29`: Compose UI tests, i.e. the `ui` package.
+  - `Medium_Phone_API_37.0`: playback tests, i.e. the `playback` package.
+  - Compose UI tests that use the compose rule cannot run on API 37. Espresso 3.5.1 fails there with `InputManager.getInstance`. For API 37 checks, use `ActivityScenario` (see `NezhDynamicColorTest`).
+- The owner's physical device is a Moto G7 Plus. While it is connected:
+  - Never use Gradle `connectedDebugAndroidTest`: it uninstalls the app and wipes the owner's data. Install with `adb -s <device> install -r` and run tests with `am instrument`.
+  - Do not install on it or change it without the owner's explicit permission.
+- Do not run Gradle on the host while instrumented tests are running. Avoid running the API 29 and API 37 suites in parallel. Host load has coincided with intermittent failures such as `FormatCompatibilityTest.formatMatrix`.
+- Tests that launch `MainActivity` must not depend on the device's own state:
+  - The language: find UI text through `uiText(R.string.…)`.
+  - The section configuration: `MainNavigationPlayerTest` sets the defaults and restores the device's own settings afterwards. The owner may use the emulator app between test runs.
+- Known intermittent tests, cause not proven. Each has passed when repeated in isolation:
+  - `QueueDragUiTest`: first run after a cold boot, or during full-package runs.
+  - `UnicodePlaybackTest`: in full-package runs.
+  - `FormatCompatibilityTest.formatMatrix`.
+  - `loadingAQueueOfThousandsOfTracksDoesNotBlockTheMainThread`.
+- In Compose UI tests, long-press and snackbar timeouts run on `compose.mainClock`; advance it, because `SystemClock.sleep` does not. For long-press drags, send raw `MotionEvent`s to the window, as `QueueTabReorderTest` does.
 
 ## 10. Working procedure
 

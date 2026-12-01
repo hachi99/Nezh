@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.hachicorp.nezh.R
 import com.hachicorp.nezh.library.FolderKey
 import com.hachicorp.nezh.library.FolderStatus
 import com.hachicorp.nezh.library.LibraryFolder
@@ -81,12 +82,12 @@ class MainNavigationUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val labels = mapOf(MUSIC to "Música", ARTISTS to "Artistas", ALBUMS to "Álbumes", PLAYLISTS to "Playlists", SEARCH to "Buscar", MORE to "Más")
+    private val labels = mapOf(MUSIC to uiText(R.string.section_music), ARTISTS to uiText(R.string.section_artists), ALBUMS to uiText(R.string.section_albums), PLAYLISTS to uiText(R.string.section_playlists), SEARCH to uiText(R.string.section_search), MORE to uiText(R.string.section_more))
     private val placeholders = mapOf(
-        ARTISTS to "Aquí podrás explorar tu música por artista. Esta sección aún no está disponible.",
-        ALBUMS to "Aquí podrás explorar tu música por álbum. Esta sección aún no está disponible.",
-        PLAYLISTS to "Aquí estarán tus playlists. Esta sección aún no está disponible.",
-        SEARCH to "Aquí podrás buscar en tu biblioteca. Esta sección aún no está disponible.",
+        ARTISTS to uiText(R.string.placeholder_artists),
+        ALBUMS to uiText(R.string.placeholder_albums),
+        PLAYLISTS to uiText(R.string.placeholder_playlists),
+        SEARCH to uiText(R.string.placeholder_search),
     )
 
     private val folder = LibraryFolder(key = FolderKey("t", "f"), uri = Uri.parse("content://t/tree/f"), name = "Mi música", status = FolderStatus.READY, trackCount = 80)
@@ -148,7 +149,7 @@ class MainNavigationUiTest {
         Section.entries.filter { compose.onAllNodes(hasText(labels.getValue(it)) and isTab).fetchSemanticsNodes().isNotEmpty() }
             .sortedBy { barItem(it).getUnclippedBoundsInRoot().left }
     private fun assertTitle(label: String) = compose.onNode(isHeading() and hasText(label)).assertIsDisplayed()
-    private fun miniPlayer() = compose.onNodeWithContentDescription("Pausar")
+    private fun miniPlayer() = compose.onNodeWithContentDescription(uiText(R.string.action_pause))
     private fun open(section: Section) = barItem(section).performClick()
     private fun openFromMore(label: String) {
         open(MORE)
@@ -156,7 +157,7 @@ class MainNavigationUiTest {
     }
 
     private val switchRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
-    private fun editRow(section: Section) = compose.onNode(hasText(labels.getValue(section)) and hasAnyAncestor(isTab).not() and isTab.not() and (switchRole or hasText("Siempre visible")))
+    private fun editRow(section: Section) = compose.onNode(hasText(labels.getValue(section)) and hasAnyAncestor(isTab).not() and isTab.not() and (switchRole or hasText(uiText(R.string.section_always_visible))))
 
     // --- The bar --------------------------------------------------------------------------------
 
@@ -197,7 +198,7 @@ class MainNavigationUiTest {
             open(section)
             miniPlayer().performClick()
         }
-        openFromMore("Editar secciones")
+        openFromMore(uiText(R.string.more_edit_sections))
         miniPlayer().performClick()
         assertEquals(List(7) { "playPause" }, calls)
     }
@@ -207,7 +208,7 @@ class MainNavigationUiTest {
         show(playback = PlaybackUiState(connection = ConnectionStatus.CONNECTED))
         miniPlayer().assertDoesNotExist()
         open(MORE)
-        val last = compose.onNodeWithText("Aviso de licencias").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val last = compose.onNodeWithText(uiText(R.string.licenses_title)).assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(last.bottom <= barItem(MORE).getUnclippedBoundsInRoot().top)
     }
 
@@ -304,8 +305,8 @@ class MainNavigationUiTest {
     fun moreListsItsOptionsInOrderAndNoHiddenGroupWhenNothingIsHidden() {
         show()
         open(MORE)
-        compose.onNodeWithText("Secciones ocultas").assertDoesNotExist()
-        val rows = listOf("Editar secciones", "Carpetas de música", "Aviso de licencias")
+        compose.onNodeWithText(uiText(R.string.more_hidden_sections)).assertDoesNotExist()
+        val rows = listOf(uiText(R.string.more_edit_sections), uiText(R.string.more_music_folders), uiText(R.string.licenses_title))
             .map { compose.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot().top }
         assertEquals(rows.sorted(), rows)
     }
@@ -315,7 +316,7 @@ class MainNavigationUiTest {
         show(SectionSettings(SectionLayout.Default.withVisible(SEARCH, false).withVisible(ARTISTS, false)))
         assertEquals(listOf(MUSIC, ALBUMS, PLAYLISTS, MORE), barSections())
         open(MORE)
-        val tops = listOf("Secciones ocultas", "Artistas", "Buscar", "Editar secciones", "Carpetas de música", "Aviso de licencias")
+        val tops = listOf(uiText(R.string.more_hidden_sections), uiText(R.string.section_artists), uiText(R.string.section_search), uiText(R.string.more_edit_sections), uiText(R.string.more_music_folders), uiText(R.string.licenses_title))
             .map { compose.onNode(hasText(it) and isTab.not()).assertIsDisplayed().getUnclippedBoundsInRoot().top }
         assertEquals(tops.sorted(), tops)
     }
@@ -324,33 +325,33 @@ class MainNavigationUiTest {
     fun aHiddenSectionOpensFromMoreAndStaysHidden() {
         val start = SectionSettings(SectionLayout.Default.withVisible(ALBUMS, false))
         show(start)
-        openFromMore("Álbumes")
+        openFromMore(uiText(R.string.section_albums))
         compose.onNodeWithText(placeholders.getValue(ALBUMS)).assertIsDisplayed()
-        assertTitle("Álbumes")
+        assertTitle(uiText(R.string.section_albums))
         barItem(MORE).assertIsSelected()
-        compose.onAllNodes(hasText("Álbumes") and isTab).assertCountEquals(0)
+        compose.onAllNodes(hasText(uiText(R.string.section_albums)) and isTab).assertCountEquals(0)
         assertEquals("nothing saved changed", start, settings)
         assertEquals(ALBUMS, visited.last())
 
         // Back: to Más, which still lists it.
         Espresso.pressBack()
-        compose.onNodeWithText("Secciones ocultas").assertIsDisplayed()
-        compose.onNode(hasText("Álbumes") and isTab.not()).assertIsDisplayed()
+        compose.onNodeWithText(uiText(R.string.more_hidden_sections)).assertIsDisplayed()
+        compose.onNode(hasText(uiText(R.string.section_albums)) and isTab.not()).assertIsDisplayed()
         // And from the title bar.
-        compose.onNode(hasText("Álbumes") and isTab.not()).performClick()
-        compose.onNodeWithContentDescription("Volver").performClick()
-        compose.onNodeWithText("Secciones ocultas").assertIsDisplayed()
+        compose.onNode(hasText(uiText(R.string.section_albums)) and isTab.not()).performClick()
+        compose.onNodeWithContentDescription(uiText(R.string.action_back)).performClick()
+        compose.onNodeWithText(uiText(R.string.more_hidden_sections)).assertIsDisplayed()
         // Más in the bar also goes back from one of its pages.
-        compose.onNode(hasText("Álbumes") and isTab.not()).performClick()
+        compose.onNode(hasText(uiText(R.string.section_albums)) and isTab.not()).performClick()
         open(MORE)
-        compose.onNodeWithText("Secciones ocultas").assertIsDisplayed()
+        compose.onNodeWithText(uiText(R.string.more_hidden_sections)).assertIsDisplayed()
         assertEquals(start, settings)
     }
 
     @Test
     fun hiddenMusicOpenedFromMoreIsTheRealLibrary() {
         show(SectionSettings(SectionLayout.Default.withVisible(MUSIC, false)))
-        openFromMore("Música")
+        openFromMore(uiText(R.string.section_music))
         compose.onNodeWithText("Canción 01").performClick()
         assertEquals(listOf("track 0"), calls)
     }
@@ -358,18 +359,18 @@ class MainNavigationUiTest {
     @Test
     fun foldersOpenFromMoreWithAllTheirOperations() {
         show()
-        openFromMore("Carpetas de música")
-        assertTitle("Carpetas de música")
+        openFromMore(uiText(R.string.more_music_folders))
+        assertTitle(uiText(R.string.more_music_folders))
         compose.onNodeWithText("Mi música").assertIsDisplayed()
-        compose.onNodeWithText("Añadir carpeta").performClick()
-        compose.onNodeWithText("Actualizar biblioteca").performClick()
-        compose.onNodeWithText("Volver a autorizar").performClick()
-        compose.onAllNodesWithText("Quitar")[0].performClick()
-        compose.onNodeWithText("¿Quitar «Mi música» de la biblioteca?").assertIsDisplayed()
-        compose.onAllNodesWithText("Quitar").fetchSemanticsNodes().size.let { assertTrue(it >= 1) }
-        compose.onNode(hasText("Quitar") and hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.IsDialog))).performClick()
+        compose.onNodeWithText(uiText(R.string.action_add_folder)).performClick()
+        compose.onNodeWithText(uiText(R.string.action_refresh_library)).performClick()
+        compose.onNodeWithText(uiText(R.string.action_reauthorize_folder)).performClick()
+        compose.onAllNodesWithText(uiText(R.string.action_remove_folder))[0].performClick()
+        compose.onNodeWithText(uiText(R.string.remove_folder_title, "Mi música")).assertIsDisplayed()
+        compose.onAllNodesWithText(uiText(R.string.action_remove_folder)).fetchSemanticsNodes().size.let { assertTrue(it >= 1) }
+        compose.onNode(hasText(uiText(R.string.action_remove_folder)) and hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.IsDialog))).performClick()
         assertEquals(listOf("addFolder", "refresh", "reauthorize Antigua", "remove Mi música"), calls)
-        compose.onNodeWithText("Aviso de licencias").assertDoesNotExist() // it moved to Más
+        compose.onNodeWithText(uiText(R.string.licenses_title)).assertDoesNotExist() // it moved to Más
     }
 
     // --- Editar secciones -----------------------------------------------------------------------
@@ -377,7 +378,7 @@ class MainNavigationUiTest {
     @Test
     fun hidingAndShowingEachSectionUpdatesTheBarAtOnce() {
         show()
-        openFromMore("Editar secciones")
+        openFromMore(uiText(R.string.more_edit_sections))
         listOf(MUSIC, ARTISTS, ALBUMS, PLAYLISTS, SEARCH).forEach { section ->
             editRow(section).assertIsOn().performClick()
             editRow(section).assertIsOff()
@@ -393,20 +394,20 @@ class MainNavigationUiTest {
     @Test
     fun allFiveCanBeHiddenAndMoreCannot() {
         show()
-        openFromMore("Editar secciones")
+        openFromMore(uiText(R.string.more_edit_sections))
         editRow(MORE).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
-        compose.onNodeWithText("Siempre visible").assertIsDisplayed()
+        compose.onNodeWithText(uiText(R.string.section_always_visible)).assertIsDisplayed()
         listOf(MUSIC, ARTISTS, ALBUMS, PLAYLISTS, SEARCH).forEach { editRow(it).performClick() }
         assertEquals(listOf(MORE), barSections())
         barItem(MORE).assertIsSelected()
         open(MORE)
-        listOf("Música", "Artistas", "Álbumes", "Playlists", "Buscar").forEach { compose.onNode(hasText(it) and isTab.not()).assertIsDisplayed() }
+        listOf(uiText(R.string.section_music), uiText(R.string.section_artists), uiText(R.string.section_albums), uiText(R.string.section_playlists), uiText(R.string.section_search)).forEach { compose.onNode(hasText(it) and isTab.not()).assertIsDisplayed() }
     }
 
     @Test
     fun moreCanBeDraggedToTheTopAndHiddenSectionsStayHidden() {
         show(SectionSettings(SectionLayout.Default.withVisible(ALBUMS, false)))
-        openFromMore("Editar secciones")
+        openFromMore(uiText(R.string.more_edit_sections))
         dragRow(editRow(MORE), rows = -5f)
         assertEquals(listOf(MORE, MUSIC, ARTISTS, ALBUMS, PLAYLISTS, SEARCH), settings.layout.order)
         assertEquals(setOf(ALBUMS), settings.layout.hidden)
@@ -418,7 +419,7 @@ class MainNavigationUiTest {
     @Test
     fun aNormalSectionCanBeDraggedDown() {
         show()
-        openFromMore("Editar secciones")
+        openFromMore(uiText(R.string.more_edit_sections))
         dragRow(editRow(MUSIC), rows = 3f)
         assertEquals(listOf(ARTISTS, ALBUMS, PLAYLISTS, MUSIC, SEARCH, MORE), settings.layout.order)
         assertEquals("a drag does not switch the row it started on", emptySet<Section>(), settings.layout.hidden)
@@ -428,14 +429,14 @@ class MainNavigationUiTest {
     @Test
     fun moveUpAndDownAreOfferedToAccessibilityServices() {
         show()
-        openFromMore("Editar secciones")
-        customAction(editRow(MORE), "Subir")
+        openFromMore(uiText(R.string.more_edit_sections))
+        customAction(editRow(MORE), uiText(R.string.action_move_up))
         assertEquals(listOf(MUSIC, ARTISTS, ALBUMS, PLAYLISTS, MORE, SEARCH), settings.layout.order)
-        customAction(editRow(MUSIC), "Bajar")
+        customAction(editRow(MUSIC), uiText(R.string.action_move_down))
         assertEquals(listOf(ARTISTS, MUSIC, ALBUMS, PLAYLISTS, MORE, SEARCH), settings.layout.order)
         // The first cannot go up, the last cannot go down.
-        assertFalse(hasCustomAction(editRow(ARTISTS), "Subir"))
-        assertFalse(hasCustomAction(editRow(SEARCH), "Bajar"))
+        assertFalse(hasCustomAction(editRow(ARTISTS), uiText(R.string.action_move_up)))
+        assertFalse(hasCustomAction(editRow(SEARCH), uiText(R.string.action_move_down)))
     }
 
     /**
@@ -494,7 +495,7 @@ class MainNavigationUiTest {
         val allHidden = listOf(MUSIC, ARTISTS, ALBUMS, PLAYLISTS, SEARCH).fold(SectionLayout.Default) { l, s -> l.withVisible(s, false) }
         show(SectionSettings(allHidden, lastVisited = SEARCH))
         barItem(MORE).assertIsSelected()
-        compose.onNodeWithText("Secciones ocultas").assertIsDisplayed()
+        compose.onNodeWithText(uiText(R.string.more_hidden_sections)).assertIsDisplayed()
     }
 
     @Test
@@ -507,19 +508,19 @@ class MainNavigationUiTest {
     @Test
     fun nowPlayingStillOpensFromEverySectionAndBackClosesItFirst() {
         show()
-        openFromMore("Aviso de licencias")
+        openFromMore(uiText(R.string.licenses_title))
         miniPlayer().assertIsDisplayed()
         compose.onNodeWithText("Tema en curso").performClick() // the mini player's text
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Mostrar letra").assertIsDisplayed()
+        compose.onNodeWithContentDescription(uiText(R.string.lyrics_show)).assertIsDisplayed()
         Espresso.pressBack()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Mostrar letra").assertDoesNotExist()
+        compose.onNodeWithContentDescription(uiText(R.string.lyrics_show)).assertDoesNotExist()
         // Still in the license notice: Back closed Now Playing only.
-        compose.onNode(isHeading() and hasText("Aviso de licencias")).assertIsDisplayed()
+        compose.onNode(isHeading() and hasText(uiText(R.string.licenses_title))).assertIsDisplayed()
         open(SEARCH)
-        compose.onNodeWithText("Ahora suena").performClick()
-        compose.onNodeWithContentDescription("Mostrar letra").assertIsDisplayed()
+        compose.onNodeWithText(uiText(R.string.action_now_playing)).performClick()
+        compose.onNodeWithContentDescription(uiText(R.string.lyrics_show)).assertIsDisplayed()
         assertTrue(calls.isEmpty())
     }
 }

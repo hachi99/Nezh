@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.hachicorp.nezh.R
 import com.hachicorp.nezh.library.LibraryState
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlaybackUiState
@@ -59,7 +60,7 @@ class NowPlayingLayoutTest {
     @Test
     fun withRoomTheCoverSpansTheWholeWidthAsASquare() {
         show(360.dp, 1000.dp)
-        val cover = compose.onNodeWithContentDescription("Mostrar letra").getUnclippedBoundsInRoot()
+        val cover = compose.onNodeWithContentDescription(uiText(R.string.lyrics_show)).getUnclippedBoundsInRoot()
         assertTrue("edge to edge: left ${cover.left}", near(cover.left, 0.dp))
         assertTrue("edge to edge: right ${cover.right}", near(cover.right, 360.dp))
         assertTrue("square: ${cover.right - cover.left} x ${cover.bottom - cover.top}", near(cover.right - cover.left, cover.bottom - cover.top))
@@ -68,7 +69,7 @@ class NowPlayingLayoutTest {
     @Test
     fun withoutRoomTheCoverShrinksStaysSquareAndInsideTheScreen() {
         show(360.dp, 560.dp)
-        val cover = compose.onNodeWithContentDescription("Mostrar letra").getUnclippedBoundsInRoot()
+        val cover = compose.onNodeWithContentDescription(uiText(R.string.lyrics_show)).getUnclippedBoundsInRoot()
         val side = cover.right - cover.left
         assertTrue("shrinks below the width: $side", side < 360.dp)
         assertTrue("square", near(side, cover.bottom - cover.top))
@@ -98,7 +99,7 @@ class NowPlayingLayoutTest {
     @Test
     fun lyricsKeepTheirDefaultStartAlignment() {
         show(360.dp, 1000.dp, lyrics = "Hola\nUna línea más larga")
-        compose.onNodeWithContentDescription("Mostrar letra").performClick()
+        compose.onNodeWithContentDescription(uiText(R.string.lyrics_show)).performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Hola", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         val layout = layoutOf("Hola")
         assertEquals("line breaks kept", 2, layout.lineCount)

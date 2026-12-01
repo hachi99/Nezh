@@ -1,164 +1,188 @@
 <resources>
-    <string name="app_name">Nezh</string>
+    <!-- Default language: English. Spanish is in values-es; any other system language uses this file. -->
+    <string name="app_name" translatable="false">Nezh</string>
 
     <!-- Playback controls -->
-    <string name="action_previous">Anterior</string>
-    <string name="action_play">Reproducir</string>
-    <string name="action_pause">Pausar</string>
-    <string name="action_next">Siguiente</string>
-    <string name="action_shuffle">Aleatorio</string>
-    <string name="shuffle_on">Activado</string>
-    <string name="shuffle_off">Desactivado</string>
-    <string name="action_repeat">Repetir</string>
-    <string name="repeat_off">Desactivado</string>
-    <string name="repeat_all">Toda la cola</string>
-    <string name="repeat_one">Una canción</string>
-    <string name="nothing_playing">Nada en reproducción</string>
-    <string name="now_playing_indicator">Sonando ahora</string>
-    <string name="untitled_track">Sin título</string>
+    <string name="action_previous">Previous</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_next">Next</string>
+    <string name="action_shuffle">Shuffle</string>
+    <string name="shuffle_on">On</string>
+    <string name="shuffle_off">Off</string>
+    <string name="action_repeat">Repeat</string>
+    <string name="repeat_off">Off</string>
+    <string name="repeat_all">Whole queue</string>
+    <string name="repeat_one">One song</string>
+    <string name="nothing_playing">Nothing playing</string>
+    <string name="now_playing_indicator">Now playing</string>
+    <string name="untitled_track">Untitled</string>
 
     <!-- Main sections (bottom bar) -->
-    <string name="section_music">Música</string>
-    <string name="section_artists">Artistas</string>
-    <string name="section_albums">Álbumes</string>
+    <string name="section_music">Music</string>
+    <string name="section_artists">Artists</string>
+    <string name="section_albums">Albums</string>
     <string name="section_playlists">Playlists</string>
-    <string name="section_search">Buscar</string>
-    <string name="section_more">Más</string>
-    <string name="placeholder_artists">Aquí podrás explorar tu música por artista. Esta sección aún no está disponible.</string>
-    <string name="placeholder_albums">Aquí podrás explorar tu música por álbum. Esta sección aún no está disponible.</string>
-    <string name="placeholder_playlists">Aquí estarán tus playlists. Esta sección aún no está disponible.</string>
-    <string name="placeholder_search">Aquí podrás buscar en tu biblioteca. Esta sección aún no está disponible.</string>
+    <string name="section_search">Search</string>
+    <string name="section_more">More</string>
+    <string name="placeholder_artists">Here you will be able to browse your music by artist. This section is not available yet.</string>
+    <string name="placeholder_albums">Here you will be able to browse your music by album. This section is not available yet.</string>
+    <string name="placeholder_playlists">Your playlists will be here. This section is not available yet.</string>
+    <string name="placeholder_search">Here you will be able to search your library. This section is not available yet.</string>
 
-    <!-- Más -->
-    <string name="more_hidden_sections">Secciones ocultas</string>
-    <string name="more_edit_sections">Editar secciones</string>
-    <string name="more_music_folders">Carpetas de música</string>
-    <string name="edit_sections_hint">Elige qué secciones aparecen en la barra. Mantén pulsada una sección y arrástrala para cambiar el orden. Las secciones ocultas siguen disponibles en Más.</string>
-    <string name="section_always_visible">Siempre visible</string>
-    <string name="section_shown">En la barra</string>
-    <string name="section_hidden">Oculta</string>
+    <!-- More -->
+    <string name="more_hidden_sections">Hidden sections</string>
+    <string name="more_edit_sections">Edit sections</string>
+    <string name="more_music_folders">Music folders</string>
+    <string name="edit_sections_hint">Choose which sections appear in the bar. Touch and hold a section, then drag it to change the order. Hidden sections are still available in More.</string>
+    <string name="section_always_visible">Always visible</string>
+    <string name="section_shown">In the bar</string>
+    <string name="section_hidden">Hidden</string>
 
     <!-- Library -->
-    <string name="library_empty_no_folders">Elige una o varias carpetas de música para construir tu biblioteca. Nezh solo leerá esas carpetas y sus subcarpetas.</string>
-    <string name="library_empty_no_tracks">No se encontraron archivos de audio en las carpetas autorizadas.</string>
-    <string name="library_scanning">Buscando música…</string>
+    <string name="library_empty_no_folders">Choose one or more music folders to build your library. Nezh will only read those folders and their subfolders.</string>
+    <string name="library_empty_no_tracks">No audio files were found in the authorized folders.</string>
+    <string name="library_scanning">Looking for music…</string>
     <plurals name="library_track_count">
-        <item quantity="one">%1$d canción</item>
-        <item quantity="other">%1$d canciones</item>
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
     </plurals>
 
-    <string name="library_sort_by_title">Nombre ↑</string>
-    <string name="library_sorted_by_title_description">Ordenada por nombre, de la A a la Z</string>
-    <string name="library_shuffle_all">Aleatorio</string>
-    <string name="library_shuffle_all_description">Reproducir toda la biblioteca en orden aleatorio</string>
-    <string name="action_track_options">Opciones de «%1$s»</string>
-    <string name="action_play_next">Reproducir a continuación</string>
-    <string name="play_next_confirmation">Se reproducirá a continuación: %1$s</string>
-    <string name="action_add_to_queue">Agregar a la cola</string>
-    <string name="added_to_queue">Agregada a la cola: %1$s</string>
-    <string name="index_jump_to">Ir a las canciones con %1$s</string>
+    <string name="library_sort_by_title">Name ↑</string>
+    <string name="library_sorted_by_title_description">Sorted by name, from A to Z</string>
+    <string name="library_shuffle_all">Shuffle</string>
+    <string name="library_shuffle_all_description">Play the whole library in shuffle order</string>
+    <string name="action_track_options">Options for “%1$s”</string>
+    <string name="action_play_next">Play next</string>
+    <string name="play_next_confirmation">Playing next: %1$s</string>
+    <string name="action_add_to_queue">Add to queue</string>
+    <string name="added_to_queue">Added to queue: %1$s</string>
+    <string name="index_jump_to">Go to the songs under %1$s</string>
 
     <!-- Queue -->
-    <string name="queue_empty">La cola está vacía. Toca una canción de la biblioteca para empezar.</string>
-    <string name="queue_previous">Anteriores</string>
-    <string name="queue_now_playing">Sonando</string>
+    <string name="queue_empty">The queue is empty. Tap a song in the library to start.</string>
+    <string name="queue_previous">Previous</string>
+    <string name="queue_now_playing">Playing</string>
     <plurals name="queue_upcoming">
-        <item quantity="one">A continuación · %1$d</item>
-        <item quantity="other">A continuación · %1$d</item>
+        <item quantity="one">Up next · %1$d</item>
+        <item quantity="other">Up next · %1$d</item>
     </plurals>
-    <string name="queue_upcoming_empty">No hay canciones a continuación.</string>
-    <string name="queue_changed_try_again">La cola cambió; inténtalo de nuevo</string>
-    <string name="action_clear_upcoming">Limpiar</string>
-    <string name="clear_upcoming_title">¿Quitar las canciones que siguen?</string>
-    <string name="clear_upcoming_message">La canción actual seguirá sonando. Los archivos no se borran.</string>
-    <string name="action_remove_from_queue">Quitar «%1$s» de la cola</string>
-    <string name="action_reorder">Mantén pulsado y arrastra para reordenar</string>
-    <string name="action_move_up">Subir</string>
-    <string name="action_move_down">Bajar</string>
+    <string name="queue_upcoming_empty">No songs up next.</string>
+    <string name="queue_changed_try_again">The queue changed; try again</string>
+    <string name="action_clear_upcoming">Clear</string>
+    <string name="clear_upcoming_title">Remove the songs up next?</string>
+    <string name="clear_upcoming_message">The current song keeps playing. No files are deleted.</string>
+    <string name="action_remove_from_queue">Remove “%1$s” from the queue</string>
+    <string name="action_reorder">Touch and hold, then drag to reorder</string>
+    <string name="action_move_up">Move up</string>
+    <string name="action_move_down">Move down</string>
 
     <!-- Folders -->
-    <string name="action_add_folder">Añadir carpeta</string>
-    <string name="action_refresh_library">Actualizar biblioteca</string>
-    <string name="action_remove_folder">Quitar</string>
-    <string name="action_reauthorize_folder">Volver a autorizar</string>
-    <string name="folders_empty">No hay carpetas autorizadas.</string>
-    <string name="folder_status_scanning">Buscando música…</string>
+    <string name="action_add_folder">Add folder</string>
+    <string name="action_refresh_library">Refresh library</string>
+    <string name="action_remove_folder">Remove</string>
+    <string name="action_reauthorize_folder">Authorize again</string>
+    <string name="folders_empty">No authorized folders.</string>
+    <string name="folder_status_scanning">Looking for music…</string>
     <plurals name="folder_status_ready">
-        <item quantity="one">%1$d canción</item>
-        <item quantity="other">%1$d canciones</item>
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
     </plurals>
-    <string name="folder_status_no_permission">Sin permiso de acceso. Vuelve a autorizarla o quítala.</string>
-    <string name="folder_status_unavailable">No disponible. Puede estar desconectada, movida o eliminada.</string>
+    <string name="folder_status_no_permission">No access permission. Authorize it again or remove it.</string>
+    <string name="folder_status_unavailable">Not available. It may be disconnected, moved or deleted.</string>
     <plurals name="folder_skipped_directories">
-        <item quantity="one">No se pudo leer %1$d subcarpeta.</item>
-        <item quantity="other">No se pudieron leer %1$d subcarpetas.</item>
+        <item quantity="one">%1$d subfolder could not be read.</item>
+        <item quantity="other">%1$d subfolders could not be read.</item>
     </plurals>
-    <string name="remove_folder_title">¿Quitar «%1$s» de la biblioteca?</string>
-    <string name="remove_folder_message">Nezh dejará de tener acceso a esta carpeta y sus canciones saldrán de la biblioteca y de la cola. Los archivos no se borran.</string>
-    <string name="action_cancel">Cancelar</string>
+    <string name="remove_folder_title">Remove “%1$s” from the library?</string>
+    <string name="remove_folder_message">Nezh will no longer have access to this folder, and its songs will leave the library and the queue. No files are deleted.</string>
+    <string name="action_cancel">Cancel</string>
 
     <!-- Library notices -->
-    <string name="notice_folder_already_added">Esa carpeta ya está en la biblioteca.</string>
-    <string name="notice_storage_root_not_allowed">No se puede usar la raíz del almacenamiento. Elige una carpeta de música.</string>
-    <string name="notice_invalid_folder">La ubicación elegida no es una carpeta válida.</string>
-    <string name="notice_permission_not_persisted">Android no permitió conservar el acceso a esa carpeta. Prueba a quitar alguna carpeta que ya no uses.</string>
+    <string name="notice_folder_already_added">That folder is already in the library.</string>
+    <string name="notice_storage_root_not_allowed">The root of the storage cannot be used. Choose a music folder.</string>
+    <string name="notice_invalid_folder">The chosen location is not a valid folder.</string>
+    <string name="notice_permission_not_persisted">Android did not allow keeping access to that folder. Try removing a folder you no longer use.</string>
     <plurals name="notice_permissions_lost">
-        <item quantity="one">Nezh perdió el acceso a %1$d carpeta. Revisa la pestaña Carpetas.</item>
-        <item quantity="other">Nezh perdió el acceso a %1$d carpetas. Revisa la pestaña Carpetas.</item>
+        <item quantity="one">Nezh lost access to %1$d folder. Check More › Music folders.</item>
+        <item quantity="other">Nezh lost access to %1$d folders. Check More › Music folders.</item>
     </plurals>
-    <string name="notice_save_failed">No se pudo guardar la lista de carpetas.</string>
+    <string name="notice_save_failed">The folder list could not be saved.</string>
 
     <!-- Playback messages -->
     <plurals name="playback_skipped">
-        <item quantity="one">Se omitió un archivo que no se puede reproducir: %2$s — %3$s</item>
-        <item quantity="other">Se omitieron %1$d archivos que no se pueden reproducir. Último: %2$s — %3$s</item>
+        <item quantity="one">A file that cannot be played was skipped: %2$s — %3$s</item>
+        <item quantity="other">%1$d files that cannot be played were skipped. Last: %2$s — %3$s</item>
     </plurals>
-    <string name="error_file">No se pudo reproducir «%1$s»: %2$s.</string>
-    <string name="error_stage_read">no se pudo abrir o leer el archivo</string>
-    <string name="error_stage_container">formato no compatible o archivo dañado</string>
-    <string name="error_stage_decoder">el audio no se puede decodificar en este dispositivo</string>
-    <string name="error_stage_other">error de reproducción</string>
-    <string name="error_permission">Nezh ya no tiene acceso a la carpeta de «%1$s». Vuelve a autorizarla en Más › Carpetas de música.</string>
-    <string name="error_other">La reproducción se detuvo por un error. Pulsa reproducir para reintentar.</string>
-    <string name="service_unavailable">El servicio de reproducción no está disponible.</string>
-    <string name="action_retry">Reintentar</string>
-    <string name="error_picker_unavailable">No hay ninguna aplicación disponible para elegir carpetas.</string>
+    <string name="error_file">“%1$s” could not be played: %2$s.</string>
+    <string name="error_stage_read">the file could not be opened or read</string>
+    <string name="error_stage_container">unsupported format or damaged file</string>
+    <string name="error_stage_decoder">the audio cannot be decoded on this device</string>
+    <string name="error_stage_other">playback error</string>
+    <string name="error_permission">Nezh no longer has access to the folder of “%1$s”. Authorize it again in More › Music folders.</string>
+    <string name="error_other">Playback stopped because of an error. Press play to try again.</string>
+    <string name="service_unavailable">The playback service is not available.</string>
+    <string name="action_retry">Retry</string>
+    <string name="error_picker_unavailable">There is no app available to choose folders.</string>
     <!-- Now Playing -->
-    <string name="now_playing_title">Ahora suena</string>
-    <string name="action_now_playing">Ahora suena</string>
-    <string name="action_open_now_playing">Abrir Ahora suena</string>
-    <string name="action_back_to_library">Volver a la biblioteca</string>
-    <string name="action_technical_info">Información técnica</string>
-    <string name="queue_sheet_title">Cola</string>
-    <string name="lyrics_show">Mostrar letra</string>
-    <string name="lyrics_hide">Ocultar letra</string>
-    <string name="lyrics_empty">Esta canción no tiene letra guardada en el archivo.</string>
-    <string name="seek_description">Posición de reproducción</string>
-    <string name="action_rewind">Retroceder</string>
-    <string name="action_fast_forward">Avanzar</string>
-    <string name="scan_active">Buscando</string>
-    <string name="tech_stream_header">Flujo de audio (confirmado por el reproductor)</string>
-    <string name="tech_file_header">Archivo</string>
-    <string name="tech_unavailable">No hay información técnica disponible para esta canción.</string>
+    <string name="now_playing_title">Now playing</string>
+    <string name="action_now_playing">Now playing</string>
+    <string name="action_open_now_playing">Open Now playing</string>
+    <string name="action_back_to_library">Back to the library</string>
+    <string name="action_technical_info">Technical information</string>
+    <string name="queue_sheet_title">Queue</string>
+    <string name="lyrics_show">Show lyrics</string>
+    <string name="lyrics_hide">Hide lyrics</string>
+    <string name="lyrics_empty">This song has no lyrics saved in the file.</string>
+    <string name="seek_description">Playback position</string>
+    <string name="action_rewind">Rewind</string>
+    <string name="action_fast_forward">Fast-forward</string>
+    <string name="scan_active">Seeking</string>
+    <string name="tech_stream_header">Audio stream (confirmed by the player)</string>
+    <string name="tech_file_header">File</string>
+    <string name="tech_unavailable">No technical information is available for this song.</string>
+    <!-- Technical information: labels, then values. Codec and container names are not translated. -->
+    <string name="tech_codec">Codec</string>
+    <string name="tech_container">Container</string>
+    <string name="tech_sample_rate">Sample rate</string>
+    <string name="tech_bit_depth">Bit depth</string>
+    <string name="tech_channels">Channels</string>
+    <string name="tech_average_bitrate">Average bitrate</string>
+    <string name="tech_bitrate">Bitrate</string>
+    <string name="tech_codec_id">Codec (identifier)</string>
+    <string name="tech_file_format">File format</string>
+    <string name="tech_size">Size</string>
+    <string name="tech_duration">Duration</string>
+    <string name="tech_khz_whole">%1$d kHz</string>
+    <string name="tech_khz">%1$.1f kHz</string>
+    <string name="tech_bits">%1$d bits</string>
+    <string name="tech_bits_float">32 bits (floating point)</string>
+    <string name="tech_channels_mono">1 (mono)</string>
+    <string name="tech_channels_stereo">2 (stereo)</string>
+    <string name="tech_kbps_computed">%1$d kbps (computed)</string>
+    <string name="tech_kbps_approx">%1$d kbps (approx.)</string>
+    <string name="tech_kbps_declared">%1$d kbps (declared)</string>
+    <string name="tech_size_mb">%1$.1f MB</string>
+    <string name="tech_size_kb">%1$d KB</string>
 
     <!-- License notice (third-party components). Legal texts are shown in their original language. -->
-    <string name="licenses_title">Aviso de licencias</string>
-    <string name="licenses_intro">Nezh incluye componentes de terceros de código abierto. Estos son esos componentes, con sus titulares, licencias y avisos de copyright. Los textos de las licencias se muestran completos y en su idioma original (inglés).</string>
-    <string name="licenses_version">Versión %1$s</string>
-    <string name="licenses_holder">Titular o autores declarados: %1$s</string>
-    <string name="licenses_holder_undeclared">Titular: no declarado en su publicación</string>
-    <string name="licenses_license">Licencia: %1$s</string>
-    <string name="licenses_show_text">Texto completo de la licencia</string>
-    <string name="licenses_show_libraries">Bibliotecas incluidas</string>
-    <string name="licenses_show_text_of">Texto completo de la licencia de %1$s</string>
-    <string name="licenses_show_libraries_of">Bibliotecas incluidas en %1$s</string>
-    <string name="licenses_load_error">No se pudo cargar este texto.</string>
-    <string name="action_back">Volver</string>
-    <string name="licenses_java_alac_description">Decodifica los archivos ALAC (Apple Lossless) cuando el dispositivo no tiene un decodificador propio. Nezh incluye las cuatro clases del núcleo de decodificación (AlacDecodeUtils, AlacFile, LeadingZeros y Defines) de ese proyecto, que incorporan contribuciones de Denis Tulskiy (2011). Nezh modificó AlacDecodeUtils para que los datos que no puede decodificar se informen como error en lugar de producir audio incorrecto.</string>
-    <string name="licenses_hammerton_alac_description">Decodificador ALAC original en el que se basa el Java Apple Lossless Decoder, que es una adaptación a Java de su versión 0.2.0. Su aviso de licencia se reproduce aquí por separado.</string>
-    <string name="licenses_media3_description">Reproductor (ExoPlayer), sesión multimedia y lectura de formatos de audio.</string>
-    <string name="licenses_androidx_description">Interfaz (Jetpack Compose y Material 3), ciclo de vida, base de datos (Room) y otras bibliotecas de Android Jetpack.</string>
-    <string name="licenses_guava_description">Biblioteca de utilidades usada por Nezh y por Media3.</string>
-    <string name="licenses_annotations_description">Anotaciones de código que llegan como dependencias de otras bibliotecas.</string>
-    <string name="licenses_material_icons_description">Iconos de la interfaz, tomados de los iconos de Material Design (cada archivo de icono lo indica).</string>
+    <string name="licenses_title">License notice</string>
+    <string name="licenses_intro">Nezh includes open-source third-party components. These are those components, with their holders, licenses and copyright notices. The license texts are shown in full, in their original language (English).</string>
+    <string name="licenses_version">Version %1$s</string>
+    <string name="licenses_holder">Declared holder or authors: %1$s</string>
+    <string name="licenses_holder_undeclared">Holder: not declared in its publication</string>
+    <string name="licenses_license">License: %1$s</string>
+    <string name="licenses_show_text">Full license text</string>
+    <string name="licenses_show_libraries">Included libraries</string>
+    <string name="licenses_show_text_of">Full license text of %1$s</string>
+    <string name="licenses_show_libraries_of">Libraries included in %1$s</string>
+    <string name="licenses_load_error">This text could not be loaded.</string>
+    <string name="action_back">Back</string>
+    <string name="licenses_java_alac_description">Decodes ALAC (Apple Lossless) files when the device has no decoder of its own. Nezh includes the four classes of that project\'s decoding core (AlacDecodeUtils, AlacFile, LeadingZeros and Defines), which incorporate contributions by Denis Tulskiy (2011). Nezh modified AlacDecodeUtils so that data it cannot decode is reported as an error instead of producing wrong audio.</string>
+    <string name="licenses_hammerton_alac_description">Original ALAC decoder on which the Java Apple Lossless Decoder is based; the latter is a Java port of its version 0.2.0. Its license notice is reproduced here separately.</string>
+    <string name="licenses_media3_description">Player (ExoPlayer), media session and reading of audio formats.</string>
+    <string name="licenses_androidx_description">Interface (Jetpack Compose and Material 3), lifecycle, database (Room) and other Android Jetpack libraries.</string>
+    <string name="licenses_guava_description">Utility library used by Nezh and by Media3.</string>
+    <string name="licenses_annotations_description">Code annotations that come in as dependencies of other libraries.</string>
+    <string name="licenses_material_icons_description">Interface icons, taken from the Material Design icons (each icon file says so).</string>
 </resources>

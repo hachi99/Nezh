@@ -23,6 +23,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.height
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.hachicorp.nezh.R
 import com.hachicorp.nezh.library.LibraryState
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlaybackUiState
@@ -32,14 +33,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** "Aviso de licencias": last row of Más, with or without hidden sections, and its screen. */
+/** The license notice ("Aviso de licencias"): last row of Más, with or without hidden sections, and its screen. */
 @RunWith(AndroidJUnit4::class)
 class LicensesNoticeTest {
 
     @get:Rule
     val compose = createComposeRule()
 
-    private val entry = "Aviso de licencias"
+    private val entry = uiText(R.string.licenses_title)
 
     private fun assertEntryBelow(text: String) {
         val above = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
@@ -55,13 +56,13 @@ class LicensesNoticeTest {
             .assert(hasClickAction())
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         assertTrue(compose.onNodeWithText(entry).getUnclippedBoundsInRoot().height.value >= 48f)
-        assertEntryBelow("Carpetas de música")
+        assertEntryBelow(uiText(R.string.more_music_folders))
 
         layout = layout.withVisible(Section.ALBUMS, false).withVisible(Section.SEARCH, false)
         compose.waitForIdle()
-        assertEntryBelow("Álbumes")
-        assertEntryBelow("Buscar")
-        assertEntryBelow("Carpetas de música")
+        assertEntryBelow(uiText(R.string.section_albums))
+        assertEntryBelow(uiText(R.string.section_search))
+        assertEntryBelow(uiText(R.string.more_music_folders))
     }
 
     @Test
@@ -75,7 +76,7 @@ class LicensesNoticeTest {
                 )
             }
         }
-        compose.onNode(hasText("Más") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        compose.onNode(hasText(uiText(R.string.section_more)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
         compose.onNodeWithText(entry).performClick()
 
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("AndroidX Media3"))
@@ -84,7 +85,7 @@ class LicensesNoticeTest {
         compose.onNodeWithText("https://github.com/androidx/media").assertIsDisplayed()
 
         // Media3's license text, complete.
-        val media3Text = "Texto completo de la licencia de AndroidX Media3"
+        val media3Text = uiText(R.string.licenses_show_text_of, "AndroidX Media3")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription(media3Text))
         compose.onNodeWithContentDescription(media3Text).assertIsDisplayed().performClick()
         compose.onNodeWithText("Apache License, Version 2.0").assertIsDisplayed()
@@ -95,9 +96,9 @@ class LicensesNoticeTest {
         Espresso.pressBack()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("AndroidX Media3"))
         compose.onNodeWithText("AndroidX Media3").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNodeWithContentDescription(uiText(R.string.action_back)).performClick()
         compose.onNodeWithText(entry).assertIsDisplayed()
-        compose.onNodeWithText("Editar secciones").assertIsDisplayed()
+        compose.onNodeWithText(uiText(R.string.more_edit_sections)).assertIsDisplayed()
     }
 
     /** The Java ALAC decoder's BSD license and Hammerton's notice open as two separate, complete texts. */
@@ -105,18 +106,18 @@ class LicensesNoticeTest {
     fun bothAlacDecoderNoticesOpenSeparately() {
         compose.setContent { NezhTheme { LicensesScreen(onClose = {}) } }
 
-        val hammerton = "Texto completo de la licencia de ALAC (Apple Lossless Audio Codec) decoder"
+        val hammerton = uiText(R.string.licenses_show_text_of, "ALAC (Apple Lossless Audio Codec) decoder")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription(hammerton))
-        compose.onNodeWithText("Titular o autores declarados: David Hammerton").assertExists()
+        compose.onNodeWithText(uiText(R.string.licenses_holder, "David Hammerton")).assertExists()
         compose.onNodeWithContentDescription(hammerton).performClick()
         compose.onNodeWithText("ALAC decoder license (David Hammerton)").assertIsDisplayed()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Permission is hereby granted", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Copyright (c) 2005 David Hammerton", substring = true)).assertExists()
         compose.onNode(hasText("permission notice shall be", substring = true)).assertExists()
         compose.onNode(hasText("OTHER DEALINGS IN THE SOFTWARE.", substring = true)).assertExists()
-        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNodeWithContentDescription(uiText(R.string.action_back)).performClick()
 
-        val java = "Texto completo de la licencia de Java Apple Lossless Decoder"
+        val java = uiText(R.string.licenses_show_text_of, "Java Apple Lossless Decoder")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription(java))
         compose.onNodeWithContentDescription(java).performClick()
         compose.onNodeWithText("Java Apple Lossless Decoder license").assertIsDisplayed()

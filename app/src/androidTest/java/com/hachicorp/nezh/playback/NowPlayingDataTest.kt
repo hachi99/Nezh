@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.hachicorp.nezh.R
 import com.hachicorp.nezh.library.FolderKey
 import com.hachicorp.nezh.library.LyricsReader
 import com.hachicorp.nezh.library.TestTreeProvider
@@ -102,10 +103,11 @@ class NowPlayingDataTest {
             assertEquals("$asset: embedded lyrics", lyrics, reader.read(uri!!))
             val format = onMain { connection.currentAudioFormat() }!!
             assertEquals("$asset: codec reported by the player", expectedCodec[asset.substringAfterLast('.')], format.sampleMimeType)
-            val info = technicalInfo(format, track.relativePath, null, onMain { connection.durationMs() })
+            // In the device's language, as the screen shows it.
+            val info = technicalInfo(format, track.relativePath, null, onMain { connection.durationMs() }) { id, args -> context.getString(id, *args) }
             val stream = info.stream.toMap()
-            assertEquals("$asset: sample rate", "44,1 kHz", stream["Frecuencia de muestreo"])
-            assertEquals("$asset: file format", asset.substringAfterLast('.').uppercase(), info.file.toMap()["Formato del archivo"])
+            assertEquals("$asset: sample rate", context.getString(R.string.tech_khz, 44.1), stream[context.getString(R.string.tech_sample_rate)])
+            assertEquals("$asset: file format", asset.substringAfterLast('.').uppercase(), info.file.toMap()[context.getString(R.string.tech_file_format)])
             android.util.Log.i("NezhNowPlaying", "$asset: stream=$stream file=${info.file}")
         }
     }
