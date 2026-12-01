@@ -138,6 +138,11 @@ data class PlaybackUiState(
      * queue, shuffle order and repeat mode (repeat all wraps around; repeat one does not count).
      */
     val canSkipToNext: Boolean = false,
+    /**
+     * There is a previous track to go to: the player's COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+     * availability (play order, shuffle and repeat as for [canSkipToNext]).
+     */
+    val canSkipToPreviousTrack: Boolean = false,
     /** Files skipped because they could not be played, since the last user action. */
     val skippedCount: Int = 0,
     /** Title of the most recently skipped file, when [skippedCount] > 0. */
@@ -421,6 +426,31 @@ class PlayerConnection(context: Context) {
     fun next() = userSeek { it.seekToNext() }
 
     fun previous() = userSeek { it.seekToPrevious() }
+
+    /**
+     * The next track in the player's play order (shuffle and repeat as the player applies them),
+     * never a restart of the current one. Does nothing when there is none: the check is made on the
+     * controller's state at the time of the call, not on a published [PlaybackUiState].
+     */
+    fun nextTrack() = userSeek { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
+
+    /** The previous track in the player's play order; nothing when there is none (see [nextTrack]). */
+    fun previousTrack() = userSeek { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() }
+
+    /** Entry id of the queue entry playing now, as the controller has it (null: none, or not confirmed). */
+    fun currentEntryId(): String? = controller?.currentMediaItem?.entryId()
+
+    /**
+     * Seeks to [positionMs] only while queue entry [entryId] is still the current one; false (and
+     * no seek) once another entry plays. Keeps a seek that was meant for one track off the next.
+     * The play/pause state is not touched.
+     */
+    fun seekWithinEntry(entryId: String, positionMs: Long): Boolean {
+        val c = controller ?: return false
+        if (c.currentMediaItem?.entryId() != entryId) return false
+        c.seekTo(positionMs.coerceAtLeast(0))
+        return true
+    }
 
     /**
      * Plays row [index] of the queue shown: the entry the user sees there, named by its entry id,
@@ -739,6 +769,7 @@ class PlayerConnection(context: Context) {
             shuffleEnabled = shownShuffle(c),
             repeatMode = c.repeatMode,
             canSkipToNext = c.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT),
+            canSkipToPreviousTrack = c.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM),
             skippedCount = skippedCount,
             lastSkippedTitle = lastSkippedTitle,
             lastSkipped = lastSkipped,

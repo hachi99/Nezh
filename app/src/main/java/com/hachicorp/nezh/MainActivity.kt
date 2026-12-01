@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
                     onPlayPause = playerConnection::playPause,
                     onNext = playerConnection::next,
                     onPrevious = playerConnection::previous,
+                    onNextTrack = playerConnection::nextTrack,
+                    onPreviousTrack = playerConnection::previousTrack,
                     onToggleShuffle = playerConnection::toggleShuffle,
                     onCycleRepeat = playerConnection::cycleRepeatMode,
                     onQueueItemClick = playerConnection::playAt,
@@ -151,6 +153,8 @@ class MainActivity : ComponentActivity() {
             positionMs = playerConnection::positionMs,
             durationMs = playerConnection::durationMs,
             seekTo = playerConnection::seekTo,
+            currentEntryId = playerConnection::currentEntryId,
+            seekWithinEntry = playerConnection::seekWithinEntry,
             currentDocument = playerConnection::currentDocumentUri,
             loadLyrics = { uri -> withContext(Dispatchers.IO) { lyricsReader.read(uri) } },
             technicalInfo = {

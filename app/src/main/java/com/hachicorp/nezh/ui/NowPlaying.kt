@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,7 +30,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,8 +56,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +80,10 @@ data class NowPlayingSupport(
     val positionMs: () -> Long = { 0L },
     val durationMs: () -> Long = { 0L },
     val seekTo: (Long) -> Unit = {},
+    /** Entry id of the queue entry the player is on now (null: none or not confirmed yet). */
+    val currentEntryId: () -> String? = { null },
+    /** Seeks only while that entry is still the current one; false (no seek) otherwise. */
+    val seekWithinEntry: (entryId: String, positionMs: Long) -> Boolean = { _, _ -> false },
     val currentDocument: () -> Uri? = { null },
     /** Lyrics embedded in the file (null if none). Called off the main thread by the caller. */
     val loadLyrics: suspend (Uri) -> String? = { null },
@@ -266,6 +277,8 @@ private fun NowPlayingContent(
     val hasTrack = playback.currentIndex >= 0
     // The cover goes edge to edge; the header and everything below it keep the side margins.
     val margins = Modifier.padding(horizontal = 24.dp)
+    // A rewind / fast-forward held on the cover; PositionBar runs it.
+    var scan by remember { mutableStateOf<Scan?>(null) }
     Column(modifier = modifier.fillMaxSize()) {
         Row(modifier = margins.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.padding(start = 0.dp)) {
@@ -290,15 +303,42 @@ private fun NowPlayingContent(
             mediaId = playback.currentMediaId,
             artworkUri = artworkUri,
             support = support,
+            onSwipe = { swipe ->
+                // Only where the player has somewhere to go (its own command availability).
+                when (swipe) {
+                    TrackSwipe.NEXT -> if (playback.canSkipToNext) actions.onNextTrack()
+                    TrackSwipe.PREVIOUS -> if (playback.canSkipToPreviousTrack) actions.onPreviousTrack()
+                }
+            },
+            scanning = scan?.forward,
+            onHoldStart = { forward ->
+                // Only on a track with a known duration, bound to the entry playing now.
+                if (hasTrack && support.durationMs() > 0) support.currentEntryId()?.let { scan = Scan(forward, it) }
+            },
+            onHoldEnd = { scan = null },
+            onStep = { forward ->
+                val entry = support.currentEntryId()
+                val total = support.durationMs()
+                if (entry != null && total > 0) {
+                    support.seekWithinEntry(entry, stepTarget(support.positionMs(), forward, TrackScan.ACCESSIBILITY_STEP_MS, total))
+                }
+            },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
-        Column(modifier = margins) { NowPlayingDetails(playback, hasTrack, actions, support) }
+        Column(modifier = margins) { NowPlayingDetails(playback, hasTrack, actions, support, scan, onScanOver = { scan = null }) }
     }
 }
 
 /** Title, artist and album (right-aligned), position and transport, below the cover. */
 @Composable
-private fun NowPlayingDetails(playback: PlaybackUiState, hasTrack: Boolean, actions: PlayerActions, support: NowPlayingSupport) {
+private fun NowPlayingDetails(
+    playback: PlaybackUiState,
+    hasTrack: Boolean,
+    actions: PlayerActions,
+    support: NowPlayingSupport,
+    scan: Scan?,
+    onScanOver: () -> Unit,
+) {
     Spacer(Modifier.height(16.dp))
     Text(
         // "Nothing playing" is its own state (no track), not the untitled fallback.
@@ -317,7 +357,7 @@ private fun NowPlayingDetails(playback: PlaybackUiState, hasTrack: Boolean, acti
         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
     }
     Spacer(Modifier.height(8.dp))
-    PositionBar(playback, support)
+    PositionBar(playback, support, scan, onScanOver)
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -348,18 +388,68 @@ private fun NowPlayingDetails(playback: PlaybackUiState, hasTrack: Boolean, acti
  * the lyrics embedded in the file over a darkened cover (white, scrollable); tapping
  * again or the close button hides them. Lyrics are read on
  * demand, off the main thread, and never affect playback.
+ *
+ * It is also the deck's control surface, through one recognizer ([coverGestures]), in three
+ * logical thirds: a tap in the center third shows or hides the lyrics; holding the left or right
+ * third rewinds or fast-forwards ([onHoldStart] / [onHoldEnd]) and shows the direction
+ * ([scanning]: true = forward) over the cover while it lasts. A swipe from anywhere asks for the
+ * next track (left) or the previous one (right) ([onSwipe]). Accessibility services get the same as actions: one
+ * [TrackScan.ACCESSIBILITY_STEP_MS] step back or forward ([onStep]).
  */
 @Composable
-private fun CoverWithLyrics(mediaId: String?, artworkUri: String?, support: NowPlayingSupport, modifier: Modifier) {
+private fun CoverWithLyrics(
+    mediaId: String?,
+    artworkUri: String?,
+    support: NowPlayingSupport,
+    onSwipe: (TrackSwipe) -> Unit,
+    scanning: Boolean?,
+    onHoldStart: (forward: Boolean) -> Unit,
+    onHoldEnd: () -> Unit,
+    onStep: (forward: Boolean) -> Unit,
+    modifier: Modifier,
+) {
     var showLyrics by rememberSaveable(mediaId) { mutableStateOf(false) }
+    // The gesture loop outlives recompositions: everything it calls is read here, for the track
+    // shown now. (Each track has its own lyrics state, so a captured toggle would flip the state
+    // of the track the loop started on.)
+    val toggleLyrics by rememberUpdatedState { if (mediaId != null) showLyrics = !showLyrics }
+    val swipe by rememberUpdatedState(onSwipe)
+    val holdStart by rememberUpdatedState(onHoldStart)
+    val holdEnd by rememberUpdatedState(onHoldEnd)
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight)
         val toggle = stringResource(if (showLyrics) R.string.lyrics_hide else R.string.lyrics_show)
+        val rewind = stringResource(R.string.action_rewind)
+        val fastForward = stringResource(R.string.action_fast_forward)
+        val scanningLabel = stringResource(R.string.scan_active)
         Box(
             modifier = Modifier
                 .size(side)
-                .clickable(enabled = mediaId != null) { showLyrics = !showLyrics }
-                .semantics { contentDescription = toggle },
+                .coverGestures(
+                    // Center: lyrics; left / right: rewind / fast-forward while held. Swipes from anywhere.
+                    onTap = { zone -> if (zone == CoverZone.LYRICS) toggleLyrics() },
+                    onSwipe = { swipe(it) },
+                    onHoldStart = { zone ->
+                        when (zone) {
+                            CoverZone.REWIND -> holdStart(false)
+                            CoverZone.FAST_FORWARD -> holdStart(true)
+                            CoverZone.LYRICS -> Unit
+                        }
+                    },
+                    onHoldEnd = { holdEnd() },
+                )
+                .semantics {
+                    contentDescription = toggle
+                    if (mediaId != null) {
+                        role = Role.Button
+                        onClick { showLyrics = !showLyrics; true }
+                        customActions = listOf(
+                            CustomAccessibilityAction(rewind) { onStep(false); true },
+                            CustomAccessibilityAction(fastForward) { onStep(true); true },
+                        )
+                    }
+                    if (scanning != null) stateDescription = scanningLabel
+                },
             contentAlignment = Alignment.Center,
         ) {
             ArtworkImage(artworkUri = artworkUri, size = side)
@@ -372,6 +462,18 @@ private fun CoverWithLyrics(mediaId: String?, artworkUri: String?, support: NowP
                 )
             }
             if (showLyrics && mediaId != null) LyricsOverlay(mediaId, support, onClose = { showLyrics = false })
+            // While a rewind / fast-forward is held: its direction, in the accent, only for as long as it lasts.
+            if (scanning != null) {
+                Icon(
+                    painterResource(if (scanning) R.drawable.ic_scan_forward else R.drawable.ic_scan_back),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)
+                        .padding(16.dp)
+                        .size(48.dp),
+                )
+            }
         }
     }
 }
@@ -416,13 +518,26 @@ private fun LyricsOverlay(mediaId: String, support: NowPlayingSupport, onClose: 
     }
 }
 
-/** Elapsed / remaining time and a seek slider; the position is read from the player while shown. */
+/** A rewind / fast-forward in progress, for the queue entry that was playing when it started. */
+private data class Scan(val forward: Boolean, val entryId: String)
+
+/**
+ * Elapsed / remaining time and the segmented seek bar; the position is read from the player while
+ * shown. It also runs [scan], a rewind / fast-forward held on the cover.
+ *
+ * A scan seeks the current track every [TrackScan.UPDATE_INTERVAL_MS], faster the longer it is
+ * held ([scanTarget]), from one loop that only runs while there is a scan. Each seek names the
+ * entry it is for, so it never lands on another track; the loop ends when the hold ends (lift,
+ * cancelled touch), when the track changes ([onScanOver]), and when this bar leaves the screen.
+ * Seeking does not touch play/pause: a paused track stays paused, a playing one keeps playing.
+ */
 @Composable
-private fun PositionBar(playback: PlaybackUiState, support: NowPlayingSupport) {
+private fun PositionBar(playback: PlaybackUiState, support: NowPlayingSupport, scan: Scan?, onScanOver: () -> Unit) {
     var position by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
+    val scanOver by rememberUpdatedState(onScanOver)
     LaunchedEffect(playback.currentMediaId, playback.showPlayButton) {
         while (true) {
             if (!dragging) position = support.positionMs()
@@ -430,12 +545,35 @@ private fun PositionBar(playback: PlaybackUiState, support: NowPlayingSupport) {
             delay(250)
         }
     }
+    LaunchedEffect(scan, playback.currentIndex, playback.currentMediaId) {
+        val active = scan ?: return@LaunchedEffect
+        // The track changed since the hold started: this scan is over.
+        if (support.currentEntryId() != active.entryId) {
+            scanOver()
+            return@LaunchedEffect
+        }
+        var target = support.positionMs()
+        var heldMs = 0L
+        while (true) {
+            delay(TrackScan.UPDATE_INTERVAL_MS)
+            val total = support.durationMs()
+            if (total <= 0) continue
+            target = scanTarget(target, active.forward, heldMs, total)
+            if (!support.seekWithinEntry(active.entryId, target)) {
+                scanOver()
+                return@LaunchedEffect
+            }
+            position = target
+            heldMs += TrackScan.UPDATE_INTERVAL_MS
+        }
+    }
     val fraction = if (durationMs > 0) (position.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val seekLabel = stringResource(R.string.seek_description)
-    Slider(
-        value = if (dragging) dragValue else fraction,
-        onValueChange = { dragging = true; dragValue = it },
-        onValueChangeFinished = {
+    SegmentedSeekBar(
+        fraction = if (dragging) dragValue else fraction,
+        enabled = durationMs > 0,
+        description = stringResource(R.string.seek_description),
+        onSeeking = { dragging = true; dragValue = it },
+        onSeekFinished = {
             if (durationMs > 0) {
                 val target = (dragValue * durationMs).toLong()
                 support.seekTo(target)
@@ -443,12 +581,19 @@ private fun PositionBar(playback: PlaybackUiState, support: NowPlayingSupport) {
             }
             dragging = false
         },
-        enabled = durationMs > 0,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = seekLabel },
+        onSeekCancelled = { dragging = false },
     )
     Row(modifier = Modifier.fillMaxWidth()) {
         val shown = if (dragging) (dragValue * durationMs).toLong() else position
-        Text(duration(shown), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        val scanning = scan != null
+        // While scanning, the elapsed time is the indicator: in the accent, where the scan is.
+        Text(
+            duration(shown),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (scanning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (scanning) FontWeight.SemiBold else null,
+            modifier = Modifier.weight(1f),
+        )
         Text(if (durationMs > 0) "-" + duration(durationMs - shown) else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

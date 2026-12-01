@@ -54,6 +54,9 @@ data class PlayerActions(
     val onPlayPause: () -> Unit = {},
     val onNext: () -> Unit = {},
     val onPrevious: () -> Unit = {},
+    /** The next / previous track in the play order (cover swipes); never a restart of the current one. */
+    val onNextTrack: () -> Unit = {},
+    val onPreviousTrack: () -> Unit = {},
     val onToggleShuffle: () -> Unit = {},
     val onCycleRepeat: () -> Unit = {},
     val onQueueItemClick: (Int) -> Unit = {},

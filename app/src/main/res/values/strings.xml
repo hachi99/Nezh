@@ -117,6 +117,9 @@
     <string name="lyrics_hide">Ocultar letra</string>
     <string name="lyrics_empty">Esta canción no tiene letra guardada en el archivo.</string>
     <string name="seek_description">Posición de reproducción</string>
+    <string name="action_rewind">Retroceder</string>
+    <string name="action_fast_forward">Avanzar</string>
+    <string name="scan_active">Buscando</string>
     <string name="tech_stream_header">Flujo de audio (confirmado por el reproductor)</string>
     <string name="tech_file_header">Archivo</string>
     <string name="tech_unavailable">No hay información técnica disponible para esta canción.</string>
