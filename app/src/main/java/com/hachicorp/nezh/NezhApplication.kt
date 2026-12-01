@@ -11,6 +11,7 @@ import com.hachicorp.nezh.library.SafTreeScanner
 import com.hachicorp.nezh.library.artwork.ArtworkCacheManager
 import com.hachicorp.nezh.library.artwork.ArtworkStore
 import com.hachicorp.nezh.library.db.NezhDatabase
+import com.hachicorp.nezh.ui.SectionStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,9 @@ class NezhApplication : Application() {
             scope = scope,
         )
     }
+
+    /** Which sections the bar shows, in what order, and the last one visited; survives Activity recreation. */
+    val sections: SectionStore by lazy { SectionStore(this, scope) }
 
     private companion object {
         const val TAG = "NezhApplication"

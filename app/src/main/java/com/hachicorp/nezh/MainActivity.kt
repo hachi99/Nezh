@@ -39,6 +39,7 @@ import com.hachicorp.nezh.playback.technicalInfo
 import com.hachicorp.nezh.ui.NowPlayingSupport
 import com.hachicorp.nezh.ui.PlayerActions
 import com.hachicorp.nezh.ui.PlayerScreen
+import com.hachicorp.nezh.ui.SectionStore
 import com.hachicorp.nezh.ui.titleOrUntitled
 import com.hachicorp.nezh.ui.theme.NezhTheme
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var playerConnection: PlayerConnection
     private val library: MusicLibrary get() = (application as NezhApplication).library
+    private val sections: SectionStore get() = (application as NezhApplication).sections
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
             NezhTheme {
                 val playback by playerConnection.state.collectAsState()
                 val libraryState by library.state.collectAsState()
+                val sectionSettings by sections.settings.collectAsState()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 // The picker result is delivered even if the Activity was recreated meanwhile.
@@ -128,18 +131,25 @@ class MainActivity : ComponentActivity() {
                     onRemoveFolder = { folder -> library.removeFolder(folder.key) },
                     onRefreshLibrary = library::refresh,
                     onRetryConnection = playerConnection::connect,
+                    onSectionsChange = sections::setLayout,
+                    onSectionVisited = sections::setLastVisited,
                 )
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                 ) { innerPadding ->
-                    PlayerScreen(
-                        playback = playback,
-                        library = libraryState,
-                        actions = actions,
-                        modifier = Modifier.padding(innerPadding),
-                        nowPlayingSupport = nowPlayingSupport,
-                    )
+                    // Read from disk in the background once per process: the first section to open
+                    // depends on it, so the screen waits for it (a few milliseconds).
+                    sectionSettings?.let { settings ->
+                        PlayerScreen(
+                            playback = playback,
+                            library = libraryState,
+                            actions = actions,
+                            modifier = Modifier.padding(innerPadding),
+                            nowPlayingSupport = nowPlayingSupport,
+                            sections = settings,
+                        )
+                    }
                 }
             }
         }

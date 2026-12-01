@@ -39,7 +39,7 @@ import java.util.Collections
 
 /**
  * The cover as the deck's control surface, with a stand-in player: a tap in the center third
- * (lyrics), a swipe from anywhere (right: next track, left: previous) and a hold on the left or
+ * (lyrics), a swipe from anywhere (left: next track, right: previous) and a hold on the left or
  * right third (rewind / fast-forward) are told apart, and one touch never does two of them. Time is the test's own clock, so every scan update is checked
  * against the configured curve.
  */
@@ -132,9 +132,9 @@ class NowPlayingGesturesUiTest {
     // --- Swipes ---------------------------------------------------------------------------------
 
     @Test
-    fun aSwipeRightPlaysTheNextTrackAndIsNeitherATapNorASeek() {
+    fun aSwipeLeftPlaysTheNextTrackAndIsNeitherATapNorASeek() {
         show()
-        cover().performTouchInput { swipeRight() }
+        cover().performTouchInput { swipeLeft() }
         compose.mainClock.advanceTimeBy(2_000)
         compose.waitForIdle()
         assertEquals(1 to 0, nextTracks to previousTracks)
@@ -143,9 +143,9 @@ class NowPlayingGesturesUiTest {
     }
 
     @Test
-    fun aSwipeLeftPlaysThePreviousTrack() {
+    fun aSwipeRightPlaysThePreviousTrack() {
         show()
-        cover().performTouchInput { swipeLeft() }
+        cover().performTouchInput { swipeRight() }
         compose.waitForIdle()
         assertEquals(0 to 1, nextTracks to previousTracks)
         assertTrue(!lyricsShown())
@@ -157,14 +157,14 @@ class NowPlayingGesturesUiTest {
         show()
         // 0.3: left third, 0.5: center third, 0.7: right third.
         for ((i, x) in listOf(0.3f, 0.5f, 0.7f).withIndex()) {
-            swipeFrom(x, toRight = true)
-            compose.mainClock.advanceTimeBy(1_000)
-            compose.waitForIdle()
-            assertEquals("right from $x", (i + 1) to i, nextTracks to previousTracks)
             swipeFrom(x, toRight = false)
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitForIdle()
-            assertEquals("left from $x", (i + 1) to (i + 1), nextTracks to previousTracks)
+            assertEquals("left from $x", (i + 1) to i, nextTracks to previousTracks)
+            swipeFrom(x, toRight = true)
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            assertEquals("right from $x", (i + 1) to (i + 1), nextTracks to previousTracks)
         }
         assertTrue("no swipe opened the lyrics", !lyricsShown())
         assertTrue("no swipe sought", seeks.isEmpty())
@@ -188,11 +188,11 @@ class NowPlayingGesturesUiTest {
     fun shortOrSlowMovementsDoNotChangeTheTrack() {
         show()
         cover().performTouchInput { swipe(center, center - Offset(40.dp.toPx(), 0f), 100) } // short
-        cover().performTouchInput { swipeRight(durationMillis = 4_000) } // the whole width, slowly
+        cover().performTouchInput { swipeLeft(durationMillis = 4_000) } // the whole width, slowly
         compose.waitForIdle()
         assertEquals(0 to 0, nextTracks to previousTracks)
         assertTrue("a slow drag that outlasts the long-press time is still not a hold", seeks.isEmpty())
-        cover().performTouchInput { swipeRight() }
+        cover().performTouchInput { swipeLeft() }
         compose.waitForIdle()
         assertEquals(1 to 0, nextTracks to previousTracks)
     }
@@ -210,7 +210,7 @@ class NowPlayingGesturesUiTest {
     @Test
     fun eachOfSeveralQuickSwipesAsksOnce() {
         show()
-        repeat(3) { cover().performTouchInput { swipeRight(durationMillis = 120) } }
+        repeat(3) { cover().performTouchInput { swipeLeft(durationMillis = 120) } }
         compose.waitForIdle()
         assertEquals(3 to 0, nextTracks to previousTracks)
     }
@@ -273,7 +273,7 @@ class NowPlayingGesturesUiTest {
             coverAnyState().performTouchInput { click() }
             compose.waitForIdle()
             assertTrue("lyrics of m$i", lyricsShown() && lyricsOf("m$i"))
-            swipeFrom(0.5f, toRight = true)
+            swipeFrom(0.5f, toRight = false)
             compose.mainClock.advanceTimeBy(500)
             compose.waitForIdle()
             assertEquals(i to 0, nextTracks to previousTracks)

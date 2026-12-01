@@ -159,10 +159,10 @@ class NowPlayingGesturesPlayerTest {
         val expectedNext = onMain { watcher.currentTimeline.getNextWindowIndex(first, Player.REPEAT_MODE_OFF, true) }
         assertTrue("the shuffle order has a next track", expectedNext != C.INDEX_UNSET)
 
-        cover().performTouchInput { swipeRight() }
+        cover().performTouchInput { swipeLeft() }
         compose.waitUntil(10_000) { onMain { watcher.currentMediaItemIndex } == expectedNext }
         compose.waitForIdle()
-        cover().performTouchInput { swipeLeft() }
+        cover().performTouchInput { swipeRight() }
         compose.waitUntil(10_000) { onMain { watcher.currentMediaItemIndex } == first }
 
         assertEquals("the queue itself is untouched", queueBefore, onMain { entryIds() })
@@ -174,7 +174,7 @@ class NowPlayingGesturesPlayerTest {
         playAndOpen(start = 2)
         val queueBefore = onMain { entryIds() }
         repeat(5) {
-            cover().performTouchInput { swipeRight(durationMillis = 120) }
+            cover().performTouchInput { swipeLeft(durationMillis = 120) }
             SystemClock.sleep(150)
         }
         compose.waitUntil(10_000) { onMain { watcher.currentMediaItemIndex } == 3 }
@@ -184,8 +184,8 @@ class NowPlayingGesturesPlayerTest {
         assertEquals(queueBefore, onMain { entryIds() })
         assertTrue(onMain { watcher.isPlaying })
         assertTrue(errors.isEmpty())
-        // And back from there: a swipe left is the previous track, not a restart.
-        cover().performTouchInput { swipeLeft() }
+        // And back from there: a swipe right is the previous track, not a restart.
+        cover().performTouchInput { swipeRight() }
         compose.waitUntil(10_000) { onMain { watcher.currentMediaItemIndex } == 2 }
     }
 

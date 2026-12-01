@@ -188,6 +188,8 @@ Follow Clean Code principles and the project’s existing architecture.
 
 Do not create an elaborate architecture before actual requirements justify it.
 
+KISS (Keep It Simple, Stupid): Prefer the simplest solution that correctly satisfies the requirements. Avoid unnecessary abstractions, layers, indirection, configuration, dependencies, and premature generalization. Do not complicate working code to anticipate hypothetical future needs.
+
 ### Development approach
 
 Follow this sequence:

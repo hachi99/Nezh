@@ -1,7 +1,6 @@
 package com.hachicorp.nezh.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,8 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -50,32 +46,16 @@ import com.hachicorp.nezh.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Last row of the folder list: opens the license notice. It is not a folder. */
-@Composable
-internal fun LicensesNoticeEntry(onClick: () -> Unit) {
-    Column {
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.licenses_title)) },
-            leadingContent = { Icon(painterResource(R.drawable.ic_info), contentDescription = null) },
-            colors = ListItemDefaults.colors(
-                headlineColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-            modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
-        )
-    }
-}
-
 /**
  * Third-party components with their holders, licenses and copyright notices; each full license
  * text (and the library lists) opens on the same screen. Back returns from a text to the list,
- * and from the list to the library.
+ * and from the list to Más ([onClose]). [backEnabled] is false while another screen covers this
+ * one, so the system Back belongs to that screen.
  */
 @Composable
-internal fun LicensesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LicensesScreen(onClose: () -> Unit, modifier: Modifier = Modifier, backEnabled: Boolean = true) {
     var openAsset by rememberSaveable { mutableStateOf<String?>(null) }
-    BackHandler(enabled = openAsset != null) { openAsset = null }
+    BackHandler(enabled = backEnabled && openAsset != null) { openAsset = null }
     Surface(modifier = modifier.fillMaxSize()) {
         Column {
             val document = openAsset?.let { asset -> documentTitles().getValue(asset) to asset }

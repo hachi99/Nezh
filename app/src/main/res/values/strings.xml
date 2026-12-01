@@ -17,9 +17,26 @@
     <string name="now_playing_indicator">Sonando ahora</string>
     <string name="untitled_track">Sin título</string>
 
-    <!-- Tabs -->
-    <string name="tab_library">Biblioteca</string>
-    <string name="tab_folders">Carpetas</string>
+    <!-- Main sections (bottom bar) -->
+    <string name="section_music">Música</string>
+    <string name="section_artists">Artistas</string>
+    <string name="section_albums">Álbumes</string>
+    <string name="section_playlists">Playlists</string>
+    <string name="section_search">Buscar</string>
+    <string name="section_more">Más</string>
+    <string name="placeholder_artists">Aquí podrás explorar tu música por artista. Esta sección aún no está disponible.</string>
+    <string name="placeholder_albums">Aquí podrás explorar tu música por álbum. Esta sección aún no está disponible.</string>
+    <string name="placeholder_playlists">Aquí estarán tus playlists. Esta sección aún no está disponible.</string>
+    <string name="placeholder_search">Aquí podrás buscar en tu biblioteca. Esta sección aún no está disponible.</string>
+
+    <!-- Más -->
+    <string name="more_hidden_sections">Secciones ocultas</string>
+    <string name="more_edit_sections">Editar secciones</string>
+    <string name="more_music_folders">Carpetas de música</string>
+    <string name="edit_sections_hint">Elige qué secciones aparecen en la barra. Mantén pulsada una sección y arrástrala para cambiar el orden. Las secciones ocultas siguen disponibles en Más.</string>
+    <string name="section_always_visible">Siempre visible</string>
+    <string name="section_shown">En la barra</string>
+    <string name="section_hidden">Oculta</string>
 
     <!-- Library -->
     <string name="library_empty_no_folders">Elige una o varias carpetas de música para construir tu biblioteca. Nezh solo leerá esas carpetas y sus subcarpetas.</string>
@@ -101,7 +118,7 @@
     <string name="error_stage_container">formato no compatible o archivo dañado</string>
     <string name="error_stage_decoder">el audio no se puede decodificar en este dispositivo</string>
     <string name="error_stage_other">error de reproducción</string>
-    <string name="error_permission">Nezh ya no tiene acceso a la carpeta de «%1$s». Vuelve a autorizarla en Carpetas.</string>
+    <string name="error_permission">Nezh ya no tiene acceso a la carpeta de «%1$s». Vuelve a autorizarla en Más › Carpetas de música.</string>
     <string name="error_other">La reproducción se detuvo por un error. Pulsa reproducir para reintentar.</string>
     <string name="service_unavailable">El servicio de reproducción no está disponible.</string>
     <string name="action_retry">Reintentar</string>

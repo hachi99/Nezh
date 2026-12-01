@@ -18,37 +18,41 @@ class PlaybackGesturesTest {
         swipeDirection(dx, dy, velocityX, minDistancePx = 100f, minVelocityPx = 300f)
 
     @Test
-    fun aSwipeToTheRightIsTheNextTrackAndToTheLeftThePreviousOne() {
-        assertEquals(TrackSwipe.NEXT, swipe(150f))
-        assertEquals(TrackSwipe.PREVIOUS, swipe(-150f))
+    fun aSwipeToTheLeftIsTheNextTrackAndToTheRightThePreviousOne() {
+        assertEquals(TrackSwipe.NEXT, swipe(-150f))
+        assertEquals(TrackSwipe.PREVIOUS, swipe(150f))
     }
 
     @Test
     fun aShortMovementIsNotASwipe() {
         assertNull(swipe(-99f, velocityX = -2_000f))
         assertNull(swipe(99f, velocityX = 2_000f))
-        assertEquals(TrackSwipe.NEXT, swipe(100f, velocityX = 300f)) // both thresholds are inclusive
+        assertEquals(TrackSwipe.NEXT, swipe(-100f, velocityX = -300f)) // both thresholds are inclusive
+        assertEquals(TrackSwipe.PREVIOUS, swipe(100f, velocityX = 300f))
     }
 
     @Test
     fun aSlowMovementIsNotASwipe() {
         assertNull(swipe(-400f, velocityX = -299f))
         assertNull(swipe(400f, velocityX = 299f))
-        assertEquals(TrackSwipe.NEXT, swipe(400f, velocityX = 300f))
+        assertEquals(TrackSwipe.NEXT, swipe(-400f, velocityX = -300f))
+        assertEquals(TrackSwipe.PREVIOUS, swipe(400f, velocityX = 300f))
     }
 
     @Test
     fun aMovementThatEndsGoingBackIsNotASwipe() {
         assertNull(swipe(-400f, velocityX = 800f))
         assertNull(swipe(400f, velocityX = -800f))
-        assertEquals(TrackSwipe.PREVIOUS, swipe(-400f, velocityX = -800f))
+        assertEquals(TrackSwipe.NEXT, swipe(-400f, velocityX = -800f))
+        assertEquals(TrackSwipe.PREVIOUS, swipe(400f, velocityX = 800f))
     }
 
     @Test
     fun aMostlyVerticalOrDiagonalMovementIsNotASwipe() {
         assertNull(swipe(-150f, dy = 300f))
-        assertNull(swipe(150f, dy = -76f)) // more than half the horizontal distance
-        assertEquals(TrackSwipe.NEXT, swipe(150f, dy = -75f))
+        assertNull(swipe(-150f, dy = -76f)) // more than half the horizontal distance
+        assertEquals(TrackSwipe.NEXT, swipe(-150f, dy = -75f))
+        assertEquals(TrackSwipe.PREVIOUS, swipe(150f, dy = 75f))
     }
 
     // --- Zones of the cover ---------------------------------------------------------------------

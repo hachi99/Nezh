@@ -15,15 +15,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,8 +34,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.hachicorp.nezh.R
@@ -73,16 +77,20 @@ data class PlayerActions(
     val onRemoveFolder: (LibraryFolder) -> Unit = {},
     val onRefreshLibrary: () -> Unit = {},
     val onRetryConnection: () -> Unit = {},
+    /** The sections' new configuration (order and visibility), from Editar secciones. */
+    val onSectionsChange: (SectionLayout) -> Unit = {},
+    /** The section the user is in now, to open it again on the next start. */
+    val onSectionVisited: (Section) -> Unit = {},
 )
 
-private enum class PlayerTab(val label: Int) {
-    LIBRARY(R.string.tab_library),
-    FOLDERS(R.string.tab_folders),
-}
-
 /**
- * Hierarchy: Library (with the playback bar) -> Now Playing -> queue sheet. Closing Now Playing
- * only changes what is shown; playback, the notification and external controls are unaffected.
+ * Hierarchy: the selected section (above the playback bar and the section bar) -> Now Playing ->
+ * queue sheet. Changing section or closing Now Playing only changes what is shown; playback, the
+ * notification and external controls are unaffected.
+ *
+ * [sections] is the stored configuration; the app opens at [SectionLayout.startSection]. Changes
+ * go to [PlayerActions.onSectionsChange], and each section the user enters to
+ * [PlayerActions.onSectionVisited].
  */
 @Composable
 fun PlayerScreen(
@@ -91,66 +99,62 @@ fun PlayerScreen(
     actions: PlayerActions,
     modifier: Modifier = Modifier,
     nowPlayingSupport: NowPlayingSupport = NowPlayingSupport(),
+    sections: SectionSettings = SectionSettings(),
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(PlayerTab.LIBRARY.ordinal) }
+    val layout = sections.layout
+    var destination by rememberSaveable {
+        mutableStateOf<Destination>(Destination.InBar(layout.startSection(sections.lastVisited)))
+    }
     var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
-    var licensesOpen by rememberSaveable { mutableStateOf(false) }
     val hasQueue = playback.connection == ConnectionStatus.CONNECTED && playback.queue.isNotEmpty()
     // Nothing to show once the queue is gone (e.g. its last item was removed).
     if (!hasQueue && nowPlayingOpen && playback.connection == ConnectionStatus.CONNECTED) nowPlayingOpen = false
+    val onSectionVisited by rememberUpdatedState(actions.onSectionVisited)
+    LaunchedEffect(destination) { onSectionVisited(destination.visited) }
+    val backToMore = { destination = Destination.InBar(Section.MORE) }
     BackHandler(enabled = nowPlayingOpen) { nowPlayingOpen = false }
-    BackHandler(enabled = licensesOpen) { licensesOpen = false }
-    val covered = nowPlayingOpen || licensesOpen
+    BackHandler(enabled = !nowPlayingOpen && destination is Destination.FromMore, onBack = backToMore)
+    // Keeps each section's own state (scroll position...) while another one is shown.
+    val savedStates = rememberSaveableStateHolder()
+    val libraryListState = rememberLazyListState()
     Box(modifier = modifier.fillMaxSize()) {
-        // While another screen covers it, the library is hidden from accessibility services.
-        Column(modifier = Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (hasQueue) {
-                    TextButton(onClick = { nowPlayingOpen = true }) {
-                        Text(stringResource(R.string.action_now_playing))
-                        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(20.dp))
-                    }
-                }
+        // While Now Playing covers it, all this is hidden from accessibility services.
+        Column(modifier = Modifier.fillMaxSize().then(if (nowPlayingOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+            // The license notice has its own title bar (Back goes from a text to the list, then to Más).
+            if (destination != Destination.FromMore(MorePage.Licenses)) {
+                TitleBar(
+                    title = stringResource(destination.title()),
+                    onBack = if (destination is Destination.FromMore) backToMore else null,
+                    onOpenNowPlaying = if (hasQueue) ({ nowPlayingOpen = true }) else null,
+                )
             }
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                 PlaybackMessages(playback, onRetryConnection = actions.onRetryConnection)
             }
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                PlayerTab.entries.forEach { tab ->
-                    Tab(
-                        selected = selectedTab == tab.ordinal,
-                        onClick = { selectedTab = tab.ordinal },
-                        text = { Text(stringResource(tab.label)) },
-                    )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                savedStates.SaveableStateProvider(destination.stateKey) {
+                    when (val shown = destination) {
+                        is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState) {
+                            destination = Destination.FromMore(it)
+                        }
+                        is Destination.FromMore -> when (val page = shown.page) {
+                            is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState) {}
+                            MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
+                            MorePage.Folders -> FoldersTab(
+                                library = library,
+                                onAddFolder = actions.onAddFolder,
+                                onReauthorize = actions.onReauthorizeFolder,
+                                onRemove = actions.onRemoveFolder,
+                                onRefresh = actions.onRefreshLibrary,
+                            )
+                            MorePage.Licenses -> LicensesScreen(onClose = backToMore, backEnabled = !nowPlayingOpen)
+                        }
+                    }
                 }
             }
-            val contentModifier = Modifier.weight(1f).fillMaxWidth()
-            when (PlayerTab.entries[selectedTab]) {
-                PlayerTab.LIBRARY -> LibraryTab(
-                    library = library,
-                    currentMediaId = playback.currentMediaId,
-                    onTrackClick = actions.onTrackClick,
-                    onShuffleAll = actions.onShuffleAll,
-                    onPlayNext = actions.onPlayNext,
-                    onAddToQueue = actions.onAddToQueue,
-                    onAddFolder = actions.onAddFolder,
-                    modifier = contentModifier,
-                )
-                PlayerTab.FOLDERS -> FoldersTab(
-                    library = library,
-                    onAddFolder = actions.onAddFolder,
-                    onReauthorize = actions.onReauthorizeFolder,
-                    onRemove = actions.onRemoveFolder,
-                    onRefresh = actions.onRefreshLibrary,
-                    onOpenLicenses = { licensesOpen = true },
-                    modifier = contentModifier,
-                )
-            }
             if (hasQueue) MiniPlayerBar(playback, actions, onOpen = { nowPlayingOpen = true })
+            // Más, selected from one of its pages, goes back to Más itself.
+            SectionBar(sections = layout.bar, selected = destination.barSection, onSelect = { destination = Destination.InBar(it) })
         }
         AnimatedVisibility(
             visible = nowPlayingOpen,
@@ -166,12 +170,71 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        AnimatedVisibility(
-            visible = licensesOpen,
-            enter = slideInHorizontally { it },
-            exit = slideOutHorizontally { it },
-        ) {
-            LicensesScreen(onClose = { licensesOpen = false }, modifier = Modifier.fillMaxSize())
+    }
+}
+
+private fun Destination.title(): Int = when (this) {
+    is Destination.InBar -> section.label
+    is Destination.FromMore -> when (val p = page) {
+        is MorePage.HiddenSection -> p.section.label
+        MorePage.EditSections -> R.string.more_edit_sections
+        MorePage.Folders -> R.string.more_music_folders
+        MorePage.Licenses -> R.string.licenses_title
+    }
+}
+
+/** The screen of [section]; [onOpenFromMore] opens one of Más's pages. */
+@Composable
+private fun SectionContent(
+    section: Section,
+    playback: PlaybackUiState,
+    library: LibraryState,
+    actions: PlayerActions,
+    layout: SectionLayout,
+    libraryListState: LazyListState,
+    onOpenFromMore: (MorePage) -> Unit,
+) {
+    when (section) {
+        Section.MUSIC -> LibraryTab(
+            library = library,
+            currentMediaId = playback.currentMediaId,
+            onTrackClick = actions.onTrackClick,
+            onShuffleAll = actions.onShuffleAll,
+            onPlayNext = actions.onPlayNext,
+            onAddToQueue = actions.onAddToQueue,
+            onAddFolder = actions.onAddFolder,
+            modifier = Modifier.fillMaxSize(),
+            listState = libraryListState,
+        )
+        Section.MORE -> MoreScreen(layout = layout, onOpen = onOpenFromMore, modifier = Modifier.fillMaxSize())
+        else -> SectionPlaceholder(section)
+    }
+}
+
+/** Title of what is shown, Back when it was opened from Más, and the way to Now Playing. */
+@Composable
+private fun TitleBar(title: String, onBack: (() -> Unit)?, onOpenNowPlaying: (() -> Unit)?) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = if (onBack == null) 16.dp else 0.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(painterResource(R.drawable.ic_chevron_left), stringResource(R.string.action_back))
+            }
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        if (onOpenNowPlaying != null) {
+            TextButton(onClick = onOpenNowPlaying) {
+                Text(stringResource(R.string.action_now_playing))
+                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

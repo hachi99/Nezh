@@ -1,6 +1,5 @@
 package com.hachicorp.nezh.ui
 
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,9 +23,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.height
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.hachicorp.nezh.library.FolderKey
-import com.hachicorp.nezh.library.FolderStatus
-import com.hachicorp.nezh.library.LibraryFolder
 import com.hachicorp.nezh.library.LibraryState
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlaybackUiState
@@ -36,7 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** "Aviso de licencias": last row of the folder list, with or without folders, and its screen. */
+/** "Aviso de licencias": last row of Más, with or without hidden sections, and its screen. */
 @RunWith(AndroidJUnit4::class)
 class LicensesNoticeTest {
 
@@ -45,10 +41,6 @@ class LicensesNoticeTest {
 
     private val entry = "Aviso de licencias"
 
-    private fun folder(name: String) = LibraryFolder(
-        key = FolderKey("test", name), uri = Uri.parse("content://test/tree/$name"), name = name, status = FolderStatus.READY,
-    )
-
     private fun assertEntryBelow(text: String) {
         val above = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
         val notice = compose.onNodeWithText(entry).getUnclippedBoundsInRoot()
@@ -56,28 +48,20 @@ class LicensesNoticeTest {
     }
 
     @Test
-    fun entryIsShownWithoutFoldersAndStaysLastWhenFoldersChange() {
-        var library by mutableStateOf(LibraryState(loaded = true))
-        compose.setContent {
-            NezhTheme {
-                FoldersTab(library = library, onAddFolder = {}, onReauthorize = {}, onRemove = {}, onRefresh = {}, onOpenLicenses = {})
-            }
-        }
-        compose.onNodeWithText("No hay carpetas autorizadas.").assertIsDisplayed()
+    fun entryIsLastInMoreWithOrWithoutHiddenSections() {
+        var layout by mutableStateOf(SectionLayout.Default)
+        compose.setContent { NezhTheme { MoreScreen(layout = layout, onOpen = {}) } }
         compose.onNodeWithText(entry).assertIsDisplayed()
             .assert(hasClickAction())
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         assertTrue(compose.onNodeWithText(entry).getUnclippedBoundsInRoot().height.value >= 48f)
+        assertEntryBelow("Carpetas de música")
 
-        library = LibraryState(loaded = true, folders = listOf(folder("Música"), folder("Conciertos")))
+        layout = layout.withVisible(Section.ALBUMS, false).withVisible(Section.SEARCH, false)
         compose.waitForIdle()
-        assertEntryBelow("Música")
-        assertEntryBelow("Conciertos")
-
-        library = LibraryState(loaded = true, folders = listOf(folder("Conciertos")))
-        compose.waitForIdle()
-        compose.onAllNodesWithText("Música").assertCountEquals(0)
-        assertEntryBelow("Conciertos")
+        assertEntryBelow("Álbumes")
+        assertEntryBelow("Buscar")
+        assertEntryBelow("Carpetas de música")
     }
 
     @Test
@@ -91,7 +75,7 @@ class LicensesNoticeTest {
                 )
             }
         }
-        compose.onNodeWithText("Carpetas").performClick()
+        compose.onNode(hasText("Más") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
         compose.onNodeWithText(entry).performClick()
 
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("AndroidX Media3"))
@@ -107,12 +91,13 @@ class LicensesNoticeTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("END OF TERMS AND CONDITIONS", substring = true)).assertExists()
 
-        // Back: text -> list -> folders.
+        // Back: text -> list -> Más.
         Espresso.pressBack()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("AndroidX Media3"))
         compose.onNodeWithText("AndroidX Media3").assertIsDisplayed()
         compose.onNodeWithContentDescription("Volver").performClick()
         compose.onNodeWithText(entry).assertIsDisplayed()
+        compose.onNodeWithText("Editar secciones").assertIsDisplayed()
     }
 
     /** The Java ALAC decoder's BSD license and Hammerton's notice open as two separate, complete texts. */
