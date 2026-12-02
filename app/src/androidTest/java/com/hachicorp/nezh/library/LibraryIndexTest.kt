@@ -250,6 +250,8 @@ class LibraryIndexTest {
         }
         assertTrue(revoked.tracks.isEmpty())
         assertEquals(1, stack.db.trackDao().count())
+        // Its queue entries stay (and so does the saved session): only removing the folder prunes them.
+        assertTrue(revoked.queueFilter().allows(revoked.folders.single().key))
 
         val since = System.currentTimeMillis()
         runBlocking(Dispatchers.Main) { stack.library.addFolder(tree("lib")) } // re-authorize
@@ -330,11 +332,87 @@ class LibraryIndexTest {
         runBlocking(Dispatchers.Main) { stack.library.removeFolder(FolderKey(TestTreeProvider.AUTHORITY, "lib")) }
         val after = runBlocking { withTimeout(5_000) { stack.library.state.first { it.folders.size == 1 } } }
         assertEquals(listOf("Tag r"), titles(after)) // still reachable through lib/Rock
+        // Queue entries of r played it through lib; it can still be played through lib/Rock.
+        val r = TrackIdentity.of(TestTreeProvider.AUTHORITY, "lib/Rock/r.mp3")
+        assertEquals("lib", DocumentsContract.getTreeDocumentId(Uri.parse(state.tracksById.getValue(r).documentUri)))
+        val relocated = runBlocking { stack.library.locationsOf(listOf(r)) }.getValue(r)
+        assertEquals("lib/Rock", DocumentsContract.getTreeDocumentId(Uri.parse(relocated)))
+        assertEquals("lib/Rock/r.mp3", DocumentsContract.getDocumentId(Uri.parse(relocated)))
+        assertEquals(emptyMap<String, String>(), runBlocking { stack.library.locationsOf(listOf(TrackIdentity.of(TestTreeProvider.AUTHORITY, "lib/a.mp3"))) })
         // The permission is released right after the database update: wait for it.
         runBlocking { withTimeout(5_000) { while (permissions.released.isEmpty()) SystemClock.sleep(20) } }
         assertEquals(listOf(tree("lib")), permissions.released) // only that permission released
         assertTrue(FolderKey(TestTreeProvider.AUTHORITY, "lib/Rock") in permissions.granted)
     }
+
+    // --- Removing a folder: its queue entries move first ----------------------------------------
+
+    private val x = TrackIdentity.of(TestTreeProvider.AUTHORITY, "lib/Rock/Live/x.mp3")
+    private val onlyInLib = TrackIdentity.of(TestTreeProvider.AUTHORITY, "lib/a.mp3")
+    private fun key(id: String) = FolderKey(TestTreeProvider.AUTHORITY, id)
+
+    /** lib, lib/Rock and lib/Rock/Live (in that order): x is in all three, a only in lib. */
+    private fun threeNestedFolders(permissions: FakePermissions): TestLibrary {
+        setTree(listOf("lib/a.mp3|1|1", "lib/Rock/Live/x.mp3|2|2").joinToString("\n"))
+        val stack = newStack(permissions)
+        addAndScan(stack, "lib", "lib/Rock", "lib/Rock/Live")
+        return stack
+    }
+
+    /** Removes lib; [beforeRemoval] answers with [answer] and records what it got and saw. */
+    private class Seen(val relocations: Map<String, String>, val released: List<Uri>, val libStillThere: Boolean)
+
+    private fun removeLib(stack: TestLibrary, permissions: FakePermissions, answer: Boolean = true): Seen {
+        val seen = java.util.concurrent.atomic.AtomicReference<Seen>()
+        runBlocking(Dispatchers.Main) {
+            stack.library.removeFolder(key("lib")) { relocations ->
+                val libRow = withContext(Dispatchers.IO) { stack.db.folderDao().get(key("lib").id) }
+                seen.set(Seen(relocations, permissions.released.toList(), libRow != null))
+                answer
+            }
+        }
+        runBlocking { withTimeout(5_000) { while (seen.get() == null) SystemClock.sleep(20) } }
+        return seen.get()
+    }
+
+    @Test
+    fun theQueueMovesBeforeTheFolderIsRemovedPreferringAFolderWithItsPermission() {
+        val permissions = FakePermissions()
+        val stack = threeNestedFolders(permissions)
+        permissions.granted -= key("lib/Rock") // lib/Rock lost its permission; lib/Rock/Live has it
+        val seen = removeLib(stack, permissions)
+        assertEquals("nothing released yet", emptyList<Uri>(), seen.released)
+        assertTrue("nothing deleted yet", seen.libStillThere)
+        assertEquals("through lib/Rock/Live, the one with its permission", "lib/Rock/Live", DocumentsContract.getTreeDocumentId(Uri.parse(seen.relocations.getValue(x))))
+        assertNull("a is only in lib: nowhere to go", seen.relocations[onlyInLib])
+        // Then the removal goes on as before.
+        runBlocking { withTimeout(5_000) { while (permissions.released.isEmpty()) SystemClock.sleep(20) } }
+        assertEquals(listOf(tree("lib")), permissions.released)
+    }
+
+    @Test
+    fun withNoOtherFolderWithItsPermissionTheFirstInTheUsersOrderIsUsed() {
+        val permissions = FakePermissions()
+        val stack = threeNestedFolders(permissions)
+        permissions.granted -= key("lib/Rock")
+        permissions.granted -= key("lib/Rock/Live")
+        val seen = removeLib(stack, permissions)
+        assertEquals("lib/Rock", DocumentsContract.getTreeDocumentId(Uri.parse(seen.relocations.getValue(x))))
+    }
+
+    @Test
+    fun ifTheQueueCouldNotMoveInTimeTheFolderIsNotRemoved() {
+        val permissions = FakePermissions()
+        val stack = threeNestedFolders(permissions)
+        removeLib(stack, permissions, answer = false)
+        val state = runBlocking { withTimeout(5_000) { stack.library.state.first { it.notice == LibraryNotice.SaveFailed } } }
+        assertEquals(3, state.folders.size)
+        assertTrue(withContextIo { stack.db.folderDao().get(key("lib").id) != null })
+        SystemClock.sleep(300)
+        assertEquals("its permission is kept", emptyList<Uri>(), permissions.released.toList())
+    }
+
+    private fun <T> withContextIo(block: () -> T): T = runBlocking { withContext(Dispatchers.IO) { block() } }
 
     @Test
     fun nomediaExcludesDirectoryAndDescendantsAndRemovalRestoresThem() {
@@ -344,8 +422,8 @@ class LibraryIndexTest {
         setTree("lib/a.mp3|1|1\nlib/Voice/.nomedia|0|1\nlib/Voice/v.mp3|2|2\nlib/Voice/Old/o.mp3|3|3")
         val excluded = rescan(stack)
         assertEquals(listOf("Tag a"), titles(excluded))
-        val filter = excluded.queueFilter()
-        assertFalse(filter.allows(TrackIdentity.of(TestTreeProvider.AUTHORITY, "lib/Voice/v.mp3"), excluded.folders.single().key))
+        // Left out of the library, but not out of the user's queue: its folder is still in the library.
+        assertTrue(excluded.queueFilter().allows(excluded.folders.single().key))
 
         setTree("lib/a.mp3|1|1\nlib/Voice/v.mp3|2|2\nlib/Voice/Old/o.mp3|3|3")
         val restored = rescan(stack)
@@ -379,7 +457,7 @@ class LibraryIndexTest {
     }
 
     @Test
-    fun queueKeepsLibraryOrderIdsAndDropsRemovedTracks() {
+    fun queueKeepsLibraryOrderIdsAndTracksAScanNoLongerFinds() {
         setTree("lib/a.mp3|1|1\nlib/b.mp3|2|2\nlib/c.mp3|3|3")
         val stack = newStack()
         val state = addAndScan(stack, "lib")
@@ -390,10 +468,9 @@ class LibraryIndexTest {
 
         setTree("lib/a.mp3|1|1\nlib/c.mp3|3|3")
         val after = rescan(stack)
-        val filter = after.queueFilter()
-        val folder = after.folders.single().key
-        assertTrue(filter.allows(items[0].mediaId, folder))
-        assertFalse(filter.allows(items[1].mediaId, folder)) // removed track leaves the queue
-        assertTrue(filter.allows(items[2].mediaId, folder))
+        assertEquals(listOf("Tag a", "Tag c"), titles(after))
+        // A track a scan no longer finds stays in the queue (playing it reports a file error):
+        // only removing its folder takes it out.
+        assertTrue(after.queueFilter().allows(after.folders.single().key))
     }
 }

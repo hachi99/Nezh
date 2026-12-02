@@ -86,8 +86,14 @@ private class ShuffleFromCurrentTrack(private val player: ExoPlayer) : Player.Li
  * [TitleFallback] applies it only when the file has no title tag. The title tag read by the index,
  * when known, is set directly (it is the file's own tag).
  */
-internal fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
-    .setMediaId(id)
+internal fun Track.toMediaItem(): MediaItem = queueItem(id, uri, tagTitle, fileTitle, artworkUri)
+
+/**
+ * The queue item of track [trackId] (its media id), file [uri]: [tagTitle] is the title tag read by
+ * the index (null if unknown), [fileTitle] the title from the file name, [artworkUri] the cached cover.
+ */
+internal fun queueItem(trackId: String, uri: Uri, tagTitle: String?, fileTitle: String?, artworkUri: String?): MediaItem = MediaItem.Builder()
+    .setMediaId(trackId)
     .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
     .setMediaMetadata(
         MediaMetadata.Builder()
@@ -130,23 +136,37 @@ internal fun Player.indexOfEntry(entryId: String): Int? {
 }
 
 /**
- * This item ready to enter the queue: its URI (carried in the request metadata) resolved, and a new
- * entry id. Null if it has no URI. The playback service prepares every item that enters the queue
- * with this, whichever way it arrives.
+ * This item ready to enter the queue: its URI (carried in the request metadata) resolved, and
+ * [entryId] as its entry id: a new one, unless it is an entry restored from the saved session.
+ * Null if it has no URI. The playback service prepares every item that enters the queue with this,
+ * whichever way it arrives.
  */
-internal fun MediaItem.preparedForQueue(): MediaItem? =
-    requestMetadata.mediaUri?.let { uri -> buildUpon().setUri(uri).build().withNewEntryId() }
+internal fun MediaItem.preparedForQueue(entryId: String = newEntryId()): MediaItem? =
+    requestMetadata.mediaUri?.let { uri -> buildUpon().setUri(uri).build().withEntryId(entryId) }
+
+/** A new random entry id. Only the playback service makes them, so no two entries share an id. */
+private fun newEntryId(): String = UUID.randomUUID().toString()
 
 /**
  * This item as a new queue entry: a new random [entryId], replacing any id it carried. Only the
  * playback service calls this, for every item that enters the queue, so no two entries share an id.
  */
-internal fun MediaItem.withNewEntryId(): MediaItem {
+internal fun MediaItem.withNewEntryId(): MediaItem = withEntryId(newEntryId())
+
+/** This item with [entryId] as its entry id, replacing any id it carried. */
+private fun MediaItem.withEntryId(entryId: String): MediaItem {
     // A new Bundle: extras are never shared between items or modified in place.
     val extras = Bundle(requestMetadata.extras ?: Bundle.EMPTY)
-    extras.putString(EXTRA_ENTRY_ID, UUID.randomUUID().toString())
+    extras.putString(EXTRA_ENTRY_ID, entryId)
     return buildUpon().setRequestMetadata(requestMetadata.buildUpon().setExtras(extras).build()).build()
 }
+
+/**
+ * This queue entry played from [uri] instead (the same track, reached through another folder): its
+ * entry id, metadata and everything else stay.
+ */
+internal fun MediaItem.relocatedTo(uri: Uri): MediaItem =
+    buildUpon().setUri(uri).setRequestMetadata(requestMetadata.buildUpon().setMediaUri(uri).build()).build()
 
 internal fun MediaItem.fileTitle(): String? = mediaMetadata.extras?.getString(EXTRA_FILE_TITLE)
 

@@ -383,22 +383,51 @@ class QueueOperationsTest {
     // --- Pruning the queue to the library (MainActivity.keepQueueWithinLibrary) -----------------
 
     private val folder = FolderKey(TestTreeProvider.AUTHORITY, "q")
+    private val otherFolder = FolderKey(TestTreeProvider.AUTHORITY, "q2")
+
+    /** A track of a second folder, "q2". */
+    private fun otherTrack(name: String): Track {
+        val docId = "q2/$name.mp3"
+        return Track(
+            id = TrackIdentity.of(TestTreeProvider.AUTHORITY, docId),
+            documentUri = DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri(TestTreeProvider.AUTHORITY, "q2"), docId).toString(),
+            title = name,
+            relativePath = docId,
+            folder = otherFolder,
+        )
+    }
 
     @Test
-    fun pruningRemovesTracksNoLongerInTheLibraryAndKeepsTheCurrentOnePlaying() {
-        playAndSettle(tracks, 2) // t3
+    fun pruningRemovesOnlyTheTracksOfARemovedFolderAndKeepsTheCurrentOnePlaying() {
+        val spec = ((1..5).map { "q/t$it.mp3" } + listOf("q2/u1.mp3", "q2/u2.mp3"))
+            .joinToString("\n") { "$it|321481|1|formats/mp3_cbr_tagged.mp3" }
+        context.contentResolver.call(Uri.parse("content://${TestTreeProvider.AUTHORITY}"), TestTreeProvider.METHOD_SET, spec, null)
+        val u1 = otherTrack("u1")
+        val u2 = otherTrack("u2")
+        playAndSettle(listOf(track("t1"), u1, track("t3"), u2, track("t5")), 2) // t3
         val position = onMain { watcher.currentPosition }
-        // t2 and t4 were removed from the library; the others are still indexed.
-        onMain { connection.removeItemsNotAllowed(QueueFilter(setOf(folder), setOf(folder), ids("t1", "t3", "t5").toSet())) }
+        // The user removed q2 from the library; q is still there.
+        onMain { connection.removeItemsNotAllowed(QueueFilter(libraryFolders = setOf(folder))) }
         waitUntil("pruned") { playerIds() == ids("t1", "t3", "t5") }
         assertEquals(ids("t1", "t3", "t5"), onMain { uiQueueIds() })
         assertUninterrupted(track("t3").id, position)
     }
 
     @Test
-    fun pruningAFolderThatLostPermissionEmptiesTheQueue() {
+    fun pruningKeepsEveryEntryOfAFolderStillInTheLibrary() {
+        // Even if its tracks are no longer indexed, its permission was lost or it is unavailable:
+        // the folder is still in the library, so the user's queue stays as it is.
+        playAndSettle(tracks, 1)
+        val before = onMain { watcherEntryIds() }
+        onMain { connection.removeItemsNotAllowed(QueueFilter(libraryFolders = setOf(folder))) }
+        SystemClock.sleep(1_000)
+        assertEquals(before, onMain { watcherEntryIds() })
+    }
+
+    @Test
+    fun pruningAFolderTheUserRemovedEmptiesTheQueue() {
         playAndSettle(tracks, 0)
-        onMain { connection.removeItemsNotAllowed(QueueFilter(emptySet(), emptySet(), emptySet())) }
+        onMain { connection.removeItemsNotAllowed(QueueFilter(libraryFolders = emptySet())) }
         waitUntil("queue emptied") { watcher.mediaItemCount == 0 }
         waitUntil("UI queue emptied") { connection.state.value.queue.size == 0 }
     }

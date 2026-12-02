@@ -177,11 +177,30 @@ class MusicLibrary(
     }
 
     /** Removes a folder from the library and releases only that folder's permission. */
-    fun removeFolder(key: FolderKey) {
-        scope.launch { folderMutation.withLock { removeFolderLocked(key) } }
+    /**
+     * Removes the folder [key] from the library. [beforeRemoval] runs first, before anything is
+     * deleted and while its permission is still held: it gets, for each of its tracks still in another
+     * configured folder, the file to play it from there ([preferredLocations]). If it returns false,
+     * nothing is removed and the user is told the folder list could not be saved.
+     */
+    fun removeFolder(key: FolderKey, beforeRemoval: suspend (relocations: Map<String, String>) -> Boolean = { true }) {
+        scope.launch { folderMutation.withLock { removeFolderLocked(key, beforeRemoval) } }
     }
 
-    private suspend fun removeFolderLocked(key: FolderKey) {
+    /**
+     * For each of [trackIds], the file it can be played from in the library: through any configured
+     * folder, whatever its status, preferring one whose permission is held ([preferredLocations]).
+     */
+    suspend fun locationsOf(trackIds: Collection<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        locationsIn(trackIds.distinct(), excluding = null)
+    }
+
+    private fun locationsIn(trackIds: List<String>, excluding: FolderKey?): Map<String, String> {
+        val rows = trackIds.chunked(MAX_QUERY_ARGS).flatMap(trackDao::locations)
+        return preferredLocations(rows, permissions.persistedReadFolders(), excluding)
+    }
+
+    private suspend fun removeFolderLocked(key: FolderKey, beforeRemoval: suspend (Map<String, String>) -> Boolean) {
         val id = key.id
         pendingScans.remove(id)
         if (scanningFolder == id) {
@@ -191,6 +210,12 @@ class MusicLibrary(
             runtime.update { it.copy(scanning = it.scanning - id) }
         }
         val folder = withContext(Dispatchers.IO) { folderDao.get(id) } ?: return
+        val relocations = withContext(Dispatchers.IO) { locationsIn(trackDao.trackIdsIn(id), excluding = key) }
+        if (!beforeRemoval(relocations)) {
+            Log.w(TAG, "Folder not removed: the queue could not be moved to its other folders in time")
+            notice.value = LibraryNotice.SaveFailed
+            return
+        }
         withContext(Dispatchers.IO) {
             db.runInTransaction {
                 folderDao.delete(id) // cascades to this folder's sources
@@ -433,5 +458,7 @@ class MusicLibrary(
         const val FULL_RECONCILE_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
         /** Sorting time is logged for large libraries only. */
         const val SORT_LOG_THRESHOLD = 1000
+        /** Below SQLite's oldest limit of 999 arguments per statement (API 23). */
+        const val MAX_QUERY_ARGS = 500
     }
 }

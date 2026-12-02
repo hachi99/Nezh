@@ -18,6 +18,8 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Each instrumented test starts without a saved playback session (see PlaybackSessionIsolation).
+        testInstrumentationRunnerArguments["listener"] = "com.hachicorp.nezh.playback.PlaybackSessionIsolation"
     }
 
     // Nezh is in English (default) and Spanish. Only these languages are packaged, also from the

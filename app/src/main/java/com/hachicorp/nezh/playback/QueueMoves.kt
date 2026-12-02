@@ -120,6 +120,12 @@ internal class PlayNextAnchor {
         block.clear()
     }
 
+    /** The block of a restored session: [entryIds], in their order (see PlaybackSessionStore). */
+    fun restore(entryIds: List<String>) {
+        block.clear()
+        block += entryIds
+    }
+
     /** Positions of the members still upcoming in [order]; the others leave the block. */
     private fun upcomingMembers(order: IntArray, current: Int, entryIdAt: (Int) -> String?): Map<String, Int> {
         if (block.isEmpty()) return emptyMap()

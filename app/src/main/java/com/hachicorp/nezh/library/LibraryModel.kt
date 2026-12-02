@@ -1,5 +1,7 @@
 package com.hachicorp.nezh.library
 
+import com.hachicorp.nezh.library.db.TrackLocation
+
 import androidx.core.net.toUri
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -98,31 +100,50 @@ data class LibraryState(
     /** Tracks by id, built on first use (not part of equality). */
     val tracksById: Map<String, Track> by lazy { tracks.associateBy { it.id } }
 
-    /** Folders whose permission is held; tracks from other folders cannot be played. */
-    val permittedFolders: Set<FolderKey>
-        get() = folders.filter { it.status != FolderStatus.NO_PERMISSION }.mapTo(HashSet()) { it.key }
-
-    fun queueFilter(): QueueFilter = QueueFilter(
-        permittedFolders = permittedFolders,
-        scannedFolders = folders.filter { it.status == FolderStatus.READY }.mapTo(HashSet()) { it.key },
-        libraryTrackIds = tracks.mapTo(HashSet()) { it.id },
-    )
+    fun queueFilter(): QueueFilter = QueueFilter(libraryFolders = folders.mapTo(HashSet()) { it.key })
 }
 
 /**
- * Decides which queued tracks may stay in the queue:
- * - never a track whose folder was removed or lost permission;
- * - never a track from a successfully scanned folder that the latest scan no longer found
- *   (e.g. its directory now contains `.nomedia`).
- * Tracks of folders that are still scanning or temporarily unavailable are kept.
+ * Decides which queued tracks may stay in the queue: only the user removing a folder from the
+ * library takes its tracks out. Everything else keeps the user's queue (and so the saved playback
+ * session) as it is, because it may be temporary or the user may want the entry back: a folder
+ * that lost its permission (it can be authorized again), is unavailable (a card not mounted yet) or
+ * still scanning, and a track a scan no longer found. Playing such an entry reports the existing
+ * permission or file error instead.
  */
 data class QueueFilter(
-    val permittedFolders: Set<FolderKey>,
-    val scannedFolders: Set<FolderKey>,
-    val libraryTrackIds: Set<String>,
+    val libraryFolders: Set<FolderKey>,
+    /**
+     * Where each track can still be played from in the library ([preferredLocations], from
+     * MusicLibrary.locationsOf): any configured folder, whatever its status.
+     */
+    val relocations: Map<String, String> = emptyMap(),
 ) {
-    fun allows(trackId: String, folder: FolderKey?): Boolean {
-        if (folder == null || folder !in permittedFolders) return false
-        return folder !in scannedFolders || trackId in libraryTrackIds
-    }
+    fun allows(folder: FolderKey?): Boolean = folder != null && folder in libraryFolders
+
+    /**
+     * Where an entry of track [trackId] whose folder left the library can still be played: the same
+     * file through a folder that is still in the library (nested folders such as Music and
+     * Music/Rock), even one without permission right now; null if the track was only in removed
+     * folders. The entry then moves to that file instead of leaving the queue.
+     */
+    fun relocation(trackId: String): String? = relocations[trackId]
 }
+
+/**
+ * For each track in [locations], the file to play it from: through a folder with its permission
+ * held ([permitted]) if there is one, else through the first folder in the user's order; folders
+ * whose id is [excluding] (one being removed) do not count. Tracks with no such folder are absent.
+ */
+internal fun preferredLocations(
+    locations: List<TrackLocation>,
+    permitted: Set<FolderKey>,
+    excluding: FolderKey? = null,
+): Map<String, String> =
+    locations
+        .filter { FolderKey(it.authority, it.treeDocumentId) != excluding }
+        .groupBy { it.trackId }
+        .mapValues { (_, places) ->
+            val byOrder = places.sortedBy { it.position }
+            (byOrder.firstOrNull { FolderKey(it.authority, it.treeDocumentId) in permitted } ?: byOrder.first()).documentUri
+        }

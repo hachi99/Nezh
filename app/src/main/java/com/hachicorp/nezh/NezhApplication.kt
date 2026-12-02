@@ -11,6 +11,7 @@ import com.hachicorp.nezh.library.SafTreeScanner
 import com.hachicorp.nezh.library.artwork.ArtworkCacheManager
 import com.hachicorp.nezh.library.artwork.ArtworkStore
 import com.hachicorp.nezh.library.db.NezhDatabase
+import com.hachicorp.nezh.playback.PlaybackSessionStore
 import com.hachicorp.nezh.ui.SectionStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,9 @@ class NezhApplication : Application() {
             scope = scope,
         )
     }
+
+    /** The last playback session, saved by PlaybackService so it can be restored after the process dies. */
+    internal val playbackSession: PlaybackSessionStore by lazy { PlaybackSessionStore(database, artworkStore.directory) }
 
     /** Which sections the bar shows, in what order, and the last one visited; survives Activity recreation. */
     val sections: SectionStore by lazy { SectionStore(this, scope) }

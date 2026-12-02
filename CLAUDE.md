@@ -68,12 +68,13 @@ These are current design decisions. Changing any of them requires approval (Sect
 - **UI state:** there is currently no Jetpack `ViewModel` and no Navigation Compose.
   - `MusicLibrary` and `SectionStore` (the bar's sections) live in `NezhApplication` and survive Activity recreation. `MainActivity` creates the `PlayerConnection`.
   - The main navigation is a single saveable `Destination` value held by `PlayerScreen` (see "Main navigation" in Section 8).
-  - Adopting `ViewModel` or Navigation Compose is an architecture change and requires approval, even when a roadmap item (search, artist/album browsing) seems to call for it.
+  - Adopting `ViewModel` or Navigation Compose is an architecture change and requires approval, even when a roadmap item (search, artist/album/genre browsing) seems to call for it.
 - **Playback process model:**
   - `PlaybackService` is an exported `MediaSessionService` running as a `mediaPlayback` foreground service, so system UI, notifications, Bluetooth, and other media controllers can bind to it.
   - The player and the `MediaSession` live on a dedicated `HandlerThread` (`NezhPlayback`), accessed through `playerHandler`. Every access to the player or the session, and every player and session callback, happens on that thread.
   - The UI never touches the player directly. `PlayerConnection` talks to the session through a `MediaController` on the main thread.
   - `onTaskRemoved` stops the service when no playback is ongoing; ongoing playback continues after the task is removed.
+  - The playback session survives the process and phone restarts (see "Playback session persistence" in Section 7). `PlaybackService` saves it and restores it; nothing else writes it.
 - **Release build:** R8 optimization is enabled for the `release` build type (`optimization { enable = true }`) with `packageScope` limited to `androidx.**`, `kotlin.**`, and `kotlinx.**`. Consider its impact on any code that relies on reflection, and build Release when a change could be affected by it.
 - **Backup:** `android:allowBackup="false"`. The library index, artwork cache, and settings are not included in Android backups. Do not change this without approval.
 
@@ -248,7 +249,9 @@ There is currently no detection of duplicate songs by content or metadata. Dupli
 
 #### Room schema and migrations
 
-- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 1 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
+- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 2 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
+  - Version 1: the library tables `folders`, `tracks`, `folder_tracks` and `artwork`.
+  - Version 2 (`MIGRATION_1_2`) adds `playback_session` and `playback_queue_entries` and does not touch the library tables. `NezhDatabaseMigrationTest` checks it on a real version 1 file built from `schemas/1.json`; it does not need `room-testing`.
 - Every schema change requires prior approval (Section 3).
 - An approved schema change must:
   - increment the database version;
@@ -257,7 +260,7 @@ There is currently no detection of duplicate songs by content or metadata. Dupli
   - include a migration test.
 - Do not use `fallbackToDestructiveMigration` or any other mechanism that silently deletes user data.
 - Do not edit exported schema files manually.
-- The playback queue is intentionally not stored in the library database today. Queue persistence is a separate roadmap item (Section 8), and its storage strategy requires approval.
+- The playback session (queue, position, shuffle, repeat) is stored in the same database since version 2. See "Playback session persistence" below.
 
 Do not modify Room, SAF, scanning, or indexing unless directly required by the assigned task and approved.
 
@@ -307,7 +310,73 @@ Manual queue operations must not unexpectedly interrupt current playback or corr
 
 Reuse the existing shuffle and queue mechanisms wherever possible.
 
-The queue currently exists only within the playback session. It is not persisted and is lost when the app process dies. Do not assume queue persistence exists.
+The queue is saved and restored with the playback session (see "Playback session persistence").
+
+### Playback session persistence
+
+When Nezh opens after the process died, the app was closed or the phone restarted, the last playback session comes back. It is always restored paused, even if it was playing before.
+
+What is saved:
+- the queue and its order, with each entry's `entryId` (duplicates of one track stay separate entries);
+- the current entry and its position;
+- shuffle and its exact `NezhShuffleOrder` order;
+- repeat;
+- the "play next" block, with its members in order;
+- `wasPlaying`, for diagnostics only.
+
+Storage (Room v2):
+- `playback_session` is a single row (`id = 0`).
+  - No row: no session was ever saved.
+  - A row without entries: the user emptied the queue. It is restored empty, never as an older queue.
+- `playback_queue_entries` has one row per entry: `queueIndex`, `entryId` (unique), `trackId`, `documentUri`, and `shufflePosition` (only when shuffle is on).
+  - There is no foreign key to `tracks`: a track leaving the index never deletes a queue entry.
+  - `documentUri` is the entry's locator, not a copy of metadata. It lets an entry whose track left the index still be rebuilt.
+- Code: `PlaybackSessionStore`, plus the pure model and rules in `PlaybackSession.kt` (`restorePlan`, `toRows`/`savedSessionOf`, `then`, `savedPosition`).
+
+Ownership:
+- `PlaybackService` (`SessionKeeper`, on `NezhPlayback`) is the only writer and the only restorer.
+- ExoPlayer stays the authority of the live state, and `NezhShuffleOrder` of the order. The saved session is a copy of the player's state, never a second queue.
+
+Restore:
+- It is read in the background when the service is created, and applied on the player thread, directly on ExoPlayer. It never goes through `MediaController`: `onAddMediaItems` would give every entry a new id.
+- Order of operations:
+  1. shuffle and repeat, on the empty queue, so `ShuffleFromCurrentTrack` makes no order;
+  2. `setMediaItems` with the saved ids, current entry and position;
+  3. `setShuffleOrder(NezhShuffleOrder.ofPlayOrder(...))`, replacing the order `setMediaItems` made;
+  4. the "play next" block;
+  5. `playWhenReady = false`, then `prepare()`.
+- Every saved entry is restored. Each item is rebuilt from the index when it knows the track, else from its saved `documentUri`. The restore does not depend on `MusicLibrary` being loaded, so it also works when another controller starts the service.
+- A finished queue, or a position at the end of the entry, is restored at the start of that entry.
+- The user's action wins. Anything that sets or changes the queue before the saved session is applied cancels the restore: a queue command, new items, or a timeline, shuffle or repeat change. An empty player alone does not count: the user may have emptied it.
+- Nothing is saved until the restore is applied or given up, so a service starting empty can never overwrite the saved session.
+- No boot receiver, media button receiver or `onPlaybackResumption`: the session is restored only when Nezh, or another controller, starts the service.
+
+Saving:
+- A change to the queue, the current entry, shuffle or repeat saves the whole session. This is detected with `Player.Listener.onEvents`, plus an explicit save after each of Nezh's queue commands.
+- Play/pause, a seek, stop and the end of playback save the position. So does a timer every 10 s while it plays.
+- `onDestroy` is not a save point: the process may die without it. At most the last ~10 s of position can be lost.
+- One writer thread: saves never overtake each other, pending saves merge into the latest, and the whole session is replaced in one transaction.
+- The player thread never waits for Room. Emptying the queue is saved at once, with no debounce. The only window is the time to commit the write.
+
+Library pruning (`MainActivity.keepQueueWithinLibrary`, `QueueFilter`):
+- It handles only the entries of folders the user removed from the library.
+  - An entry whose track is still in a configured folder is relocated to that folder's file. Example: nested folders `Music` and `Music/Rock`, with `Music` removed. This applies even if that folder has no permission right now.
+    - Where it goes: `TrackDao.locations` reads `folder_tracks`, which covers every configured folder whatever its status. `preferredLocations` picks a folder whose permission is held, else the first in the user's order.
+  - The other entries of a removed folder leave the queue.
+- Relocation happens before the removal:
+  - `MusicLibrary.removeFolder(key, beforeRemoval)` computes the relocations and calls `beforeRemoval` before deleting anything or releasing the permission. `MainActivity` passes `PlaybackSessionStore.relocate`.
+  - The store's single writer updates the saved entries in one transaction.
+  - If `PlaybackService` is alive (it registers with `attach`/`detach`), the writer then tells it. The service moves its live queue on its thread, with the `RELOCATE_ENTRIES` logic, and saves.
+  - The relocation ends after that save is written.
+  - A service restoring at the same time either reads the moved session, or gets the move after its restore: both go through the writer and then the player thread, in order.
+  - Media3 cannot change an item's file in place. `replaceMediaItem` adds the new item and removes the old one, and `NezhShuffleOrder` places it in the old one's position. The current entry is prepared again at its position, with play/pause unchanged.
+  - The entry keeps its id, its place in the queue, its exact place in the shuffle order and its place in the "play next" block.
+- Waiting for the relocation (`SessionRelocation`):
+  - If it has not started after 2.5 s, it is cancelled and never runs. Once started, it is waited for up to 10 s.
+  - If it did not finish, the folder is not removed. The user sees the "folder list could not be saved" notice and can retry, and nothing changes the session after a permission is released.
+- The pruning above is a safety net. `MainActivity` gives it the same Room locations (`MusicLibrary.locationsOf`), so it relocates rather than removes too.
+- Entries stay in the queue, and in the saved session, when their folder lost its permission, is unavailable or is still scanning, and when a scan no longer finds their file.
+- Playing such an entry reports the existing permission or file error. (Owner decision, 2026-12-02.)
 
 ## 8. Current product status and roadmap
 
@@ -328,8 +397,9 @@ The project already includes:
 - A third-party licenses screen.
 - A library-wide "Aleatorio" action that replaces the queue with the entire music library, enables shuffle, and starts at a random track (`PlayerConnection.shuffleAll`).
 - Advanced in-session queue management, committed in `d07dd04` (details below).
+- A persistent playback session, restored paused after the process dies or the phone restarts (see "Playback session persistence" in Section 7). Implemented on 2026-12-02; check `git status` / `git log` to see whether it has been committed.
 - Now Playing's segmented seek bar and the cover gestures (lyrics, track swipes, rewind / fast-forward), committed in `937d656` (details below).
-- The main navigation: a bottom bar with six sections and the Más screen, committed in `a87970b` (details below).
+- The main navigation: a bottom bar with seven sections, including the Más screen, committed in `a87970b` (details below). The Géneros section was added after `044d3b1`; check `git status` / `git log` to see whether it has been committed.
 - Automatic English/Spanish localization (see "Language and localization"). It was implemented after `a87970b`; check `git status` / `git log` to see whether it has been committed.
 
 Do not implement these features again without first inspecting their current implementation.
@@ -411,8 +481,6 @@ The feature was implemented in five stages and integrated by the owner in a sing
 
 ### Now Playing: seek bar and cover gestures (committed in `937d656`)
 
-The owner dropped the static waveform (roadmap item 5) on 2026-12-01 in favor of this design. Do not reopen PCM analysis or waveform work unless the owner asks for it.
-
 - Seek bar (`ui/SegmentedSeekBar.kt`, "Retro Accent"):
   - It replaces the Material `Slider` in `PositionBar`.
   - Segments are 4 dp wide, with a 2 dp gap, 14 dp tall, inside a 48 dp touch area. Played segments use `colorScheme.primary`; pending segments use `outlineVariant`.
@@ -428,11 +496,16 @@ The owner dropped the static waveform (roadmap item 5) on 2026-12-01 in favor of
 
 ### Main navigation (committed in `a87970b`)
 
-- The bottom bar (`SectionBar` in `ui/MainNavigation.kt`) has six sections: Música, Artistas, Álbumes, Playlists, Buscar and Más.
-  - The five normal sections can be hidden, all five at once included.
+- The bottom bar (`SectionBar` in `ui/MainNavigation.kt`) has seven sections. Their default order is Música, Artistas, Álbumes, Géneros, Playlists, Buscar and Más.
+  - The six normal sections can be hidden, all six at once included.
   - Más can never be hidden, but it can be reordered like the others.
-  - The full order of the six sections is kept.
-- The model lives in `ui/Sections.kt`. `SectionLayout` can only be built valid: all six sections exactly once, and Más never hidden.
+  - The full order of the seven sections is kept.
+- Géneros (added on 2026-12-02) is hidden by default (`Section.hiddenByDefault`), so the default bar shows six sections and does not scroll on common phones.
+  - New installs: Géneros sits after Álbumes, hidden. It opens from Más › Secciones ocultas, and Editar secciones can show it and move it.
+  - Configurations saved before Géneros existed keep their bar unchanged. Géneros is added at the end of the order, hidden.
+  - General rule (`SectionLayout.of`): a section missing from a stored order is added after the others, in its default order, with its default visibility.
+  - With all seven sections visible, the bar probably scrolls sideways on 360–411 dp phones. This is an estimate, not measured.
+- The model lives in `ui/Sections.kt`. `SectionLayout` can only be built valid: every section exactly once, and Más never hidden.
 - Persistence: `SectionStore` (SharedPreferences file `sections`) stores the order, the hidden sections and the last section visited.
   - It is read once on a background thread; the screen waits for it.
   - Each section is stored with a fixed key (`Section.key`). Never change those keys: doing so would lose every user's configuration.
@@ -450,7 +523,7 @@ The owner dropped the static waveform (roadmap item 5) on 2026-12-01 in favor of
   - Labels shrink down to 10 sp (scaled by the user's font size).
   - If they still do not fit, or an item would be narrower than 48 dp, the bar scrolls sideways.
   - The bar does not scroll by itself to show the selected section.
-- Artistas, Álbumes, Playlists and Buscar are placeholders (an icon and one line, no controls) until their own milestones.
+- Artistas, Álbumes, Géneros, Playlists and Buscar are placeholders (an icon and one line, no controls) until their own milestones. Browsing artists, albums and genres (grouping, Room queries, navigation between them) belongs to the future library-browsing milestone.
 - The bar's new icons are Material Design icons (Apache 2.0), the source already acknowledged in the license notice. Each file names its icon.
 
 ### Current development priorities
@@ -460,14 +533,13 @@ The product owner determines the order of work. The known roadmap includes:
 1. Playback reliability and format compatibility.
 2. Library-wide shuffle and advanced in-session queue management (implemented; see above).
 3. Playback screen visual improvements (the segmented seek bar and the cover gestures are implemented; see above).
-4. Persistent playback queue: restore the queue, current track, and playback position after the app process dies, including Media3 playback resumption for system and Bluetooth controls. This is a separate task from in-session queue management, and its storage strategy requires approval.
-5. ~~Static per-track waveform visualization.~~ Dropped by the owner on 2026-12-01 in favor of the segmented seek bar.
-6. Library search. The Buscar section exists as a placeholder.
-7. Artist and album browsing. The Artistas and Álbumes sections exist as placeholders.
-8. Playlist improvements and iTunes XML synchronization.
-9. GitHub Releases-based application updates.
-10. Automatic Spanish/English localization (implemented; see "Language and localization").
-11. GitHub-based CI/CD.
+4. Persistent playback session (implemented; see "Playback session persistence" in Section 7). Media3 playback resumption for system and Bluetooth controls (`onPlaybackResumption`, a media button receiver) is not part of it and is not implemented.
+5. Library search. The Buscar section exists as a placeholder.
+6. Artist, album and genre browsing. The Artistas, Álbumes and Géneros sections exist as placeholders.
+7. Playlist improvements and iTunes XML synchronization.
+8. GitHub Releases-based application updates.
+9. Automatic Spanish/English localization (implemented; see "Language and localization").
+10. GitHub-based CI/CD.
 
 Other planned capabilities include sleep timer, favorites, listening history, and additional playback controls.
 
@@ -475,7 +547,7 @@ Do not start roadmap items unless explicitly assigned.
 
 ### Language and localization
 
-Nezh is localized in English and Spanish (roadmap item 10). The language follows the Android system language through Android's own resource selection. There is no in-app language selector or setting, and none may be added without approval.
+Nezh is localized in English and Spanish (roadmap item 9). The language follows the Android system language through Android's own resource selection. There is no in-app language selector or setting, and none may be added without approval.
 
 - `app/src/main/res/values/strings.xml`: English, the default. It is the fallback for every language without a translation.
 - `app/src/main/res/values-es/strings.xml`: Spanish, for every Spanish region (es, es-MX, es-ES...).
@@ -492,26 +564,6 @@ Nezh is localized in English and Spanish (roadmap item 10). The language follows
   - user content and music metadata.
 - Instrumented tests find UI text through its resource (`uiText(R.string.…)` in androidTest), never through a literal in one language, so they pass in any device language. `LocalizationTest` checks which language Android picks for each system language. The emulators normally run en-US.
 - Code, comments, identifiers, logs, and technical documentation are written in English.
-
-### Static waveform requirements (dropped)
-
-The owner dropped this item on 2026-12-01 in favor of the segmented seek bar. The requirements below are kept only as a record, in case the owner reopens it. Do not implement them unless the owner explicitly asks for it.
-
-The planned waveform was a static representation of each track, not a real-time equalizer.
-
-Its intended behavior:
-
-- Derive a visual amplitude representation from PCM audio samples.
-- Generate a track-specific waveform.
-- Cache the result locally.
-- Distinguish played and pending portions.
-- Support seeking by tapping and dragging.
-- Work offline.
-- Support playable formats through the existing decoding architecture.
-- Avoid continuous real-time analysis.
-- Avoid new dependencies and unnecessary architectural changes.
-
-Do not implement a different interpretation without discussing it with the project owner.
 
 ### iTunes compatibility
 
@@ -580,6 +632,9 @@ Do not ask the project owner to perform tests that can reasonably be performed t
   - Never use Gradle `connectedDebugAndroidTest`: it uninstalls the app and wipes the owner's data. Install with `adb -s <device> install -r` and run tests with `am instrument`.
   - Do not install on it or change it without the owner's explicit permission.
 - Do not run Gradle on the host while instrumented tests are running. Avoid running the API 29 and API 37 suites in parallel. Host load has coincided with intermittent failures such as `FormatCompatibilityTest.formatMatrix`.
+- Every instrumented test must start without a saved playback session.
+  - `PlaybackSessionIsolation`, a `RunListener` registered as the `listener` runner argument in `build.gradle.kts`, stops `PlaybackService` and deletes the saved session before each test.
+  - Gradle passes that argument; `am instrument` does not. Add `-e listener com.hachicorp.nezh.playback.PlaybackSessionIsolation`.
 - Tests that launch `MainActivity` must not depend on the device's own state:
   - The language: find UI text through `uiText(R.string.…)`.
   - The section configuration: `MainNavigationPlayerTest` sets the defaults and restores the device's own settings afterwards. The owner may use the emulator app between test runs.

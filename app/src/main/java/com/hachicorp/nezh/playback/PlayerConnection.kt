@@ -702,21 +702,34 @@ class PlayerConnection(context: Context) {
     }
 
     /**
-     * Removes queued items that [filter] no longer allows: their folder was removed or lost
-     * permission, or a rescan excluded them (e.g. `.nomedia`).
+     * Handles the queued items [filter] no longer allows (their folder was removed from the library):
+     * an item whose track is still in the library through another folder moves to that file (same
+     * entry, same place); the others leave the queue.
      */
     fun removeItemsNotAllowed(filter: QueueFilter) {
         if (controller == null) return
         val opSeq = ++lastOpSeq
         // The entries are picked when the command is sent (flushOutbox): from the queue the service
-        // confirmed, never from a queue still on its way. The service removes them by entry id, so
-        // an insertion or a move meanwhile cannot make it remove another entry. The current entry
-        // goes too if the library no longer has it.
+        // confirmed, never from a queue still on its way. The service works by entry id, so an
+        // insertion or a move meanwhile cannot make it touch another entry. The current entry goes
+        // too if the library no longer has it anywhere.
         send(opSeq, { c ->
             val startMs = SystemClock.elapsedRealtime()
-            val ids = (0 until c.mediaItemCount).map(c::getMediaItemAt).filterNot { it.isAllowedBy(filter) }.mapNotNull { it.entryId() }
-            Log.i(PERF_TAG, "queuePrune items=${c.mediaItemCount} removing=${ids.size} mainMs=${SystemClock.elapsedRealtime() - startMs}")
-            if (ids.isEmpty()) Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS)) else c.requestRemove(ids, keepCurrent = false)
+            val relocations = LinkedHashMap<String, String>()
+            val removals = ArrayList<String>()
+            (0 until c.mediaItemCount).map(c::getMediaItemAt).filterNot { it.isAllowedBy(filter) }.forEach { item ->
+                val id = item.entryId() ?: return@forEach
+                val uri = filter.relocation(item.mediaId)
+                if (uri != null) relocations[id] = uri else removals += id
+            }
+            Log.i(PERF_TAG, "queuePrune items=${c.mediaItemCount} relocating=${relocations.size} removing=${removals.size} mainMs=${SystemClock.elapsedRealtime() - startMs}")
+            // Custom commands run in the order sent: the relocations first, then the removal.
+            val relocated = if (relocations.isEmpty()) null else c.requestRelocate(relocations)
+            when {
+                removals.isNotEmpty() -> c.requestRemove(removals, keepCurrent = false)
+                relocated != null -> relocated
+                else -> Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
         }) { }
     }
 
@@ -810,9 +823,7 @@ class PlayerConnection(context: Context) {
             mediaItemCount == 0 ||
                 (getMediaItemAt(0).entryId() != null && getMediaItemAt(mediaItemCount - 1).entryId() != null)
 
-        fun MediaItem.isAllowedBy(filter: QueueFilter): Boolean {
-            val folder = requestMetadata.mediaUri?.let(FolderKey::of)
-            return filter.allows(mediaId, folder)
-        }
+        fun MediaItem.isAllowedBy(filter: QueueFilter): Boolean =
+            filter.allows(requestMetadata.mediaUri?.let(FolderKey::of))
     }
 }

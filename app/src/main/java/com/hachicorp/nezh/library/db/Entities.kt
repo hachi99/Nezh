@@ -120,3 +120,51 @@ data class ArtworkEntity(
     val height: Int,
     val lastAccessedAt: Long,
 )
+
+/**
+ * The playback session as last saved (a single row, [id] 0). No row: no session was ever saved.
+ * A row without entries is a queue the user emptied: it is restored empty, never as an older queue.
+ * The queue itself is in [PlaybackQueueEntryEntity].
+ */
+@Entity(tableName = "playback_session")
+data class PlaybackSessionEntity(
+    @PrimaryKey val id: Int = SINGLE_ROW,
+    /** Format of this row and its entries, for future changes. */
+    val formatVersion: Int,
+    val savedAt: Long,
+    /** Entry id of the current entry; null when the queue is empty. */
+    val currentEntryId: String?,
+    val positionMs: Long,
+    /** Whether it was playing when saved: diagnostics only, a restored session is always paused. */
+    val wasPlaying: Boolean,
+    val shuffleEnabled: Boolean,
+    /** Player.REPEAT_MODE_*. */
+    val repeatMode: Int,
+    /** Entry ids of the "play next" block, in its order, one per line. */
+    val playNextBlock: String,
+) {
+    companion object {
+        const val SINGLE_ROW = 0
+    }
+}
+
+/**
+ * One entry of the saved queue. No foreign key to [TrackEntity] on purpose: a track leaving the
+ * library must not silently delete the user's queue entry.
+ */
+@Entity(tableName = "playback_queue_entries", indices = [Index(value = ["entryId"], unique = true)])
+data class PlaybackQueueEntryEntity(
+    /** Position in the queue (the base order), from 0. */
+    @PrimaryKey val queueIndex: Int,
+    /** The entry's own identity (QueueItem.entryId), unique even for the same track queued twice. */
+    val entryId: String,
+    /** The track (Media3 media id). */
+    val trackId: String,
+    /**
+     * The file, as the queue played it: lets the entry be rebuilt even if its track is no longer in
+     * the library index (the index then gives no metadata, but the entry is not lost).
+     */
+    val documentUri: String,
+    /** Its place in the shuffle order, from 0; null when shuffle is off. */
+    val shufflePosition: Int?,
+)

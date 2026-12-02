@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.hachicorp.nezh.library.FolderKey
 import com.hachicorp.nezh.library.LibraryNotice
 import com.hachicorp.nezh.library.LyricsReader
 import com.hachicorp.nezh.library.MusicLibrary
@@ -128,7 +129,9 @@ class MainActivity : ComponentActivity() {
                     onClearUpcoming = { queue -> playerConnection.clearUpcoming(queue) },
                     onAddFolder = { launchFolderPicker { pickFolder.launch(null) } },
                     onReauthorizeFolder = { folder -> launchFolderPicker { pickFolder.launch(folder.uri) } },
-                    onRemoveFolder = { folder -> library.removeFolder(folder.key) },
+                    onRemoveFolder = { folder ->
+                        library.removeFolder(folder.key) { relocations -> moveSessionOffFolder(folder.key, relocations) }
+                    },
                     onRefreshLibrary = library::refresh,
                     onRetryConnection = playerConnection::connect,
                     onSectionsChange = sections::setLayout,
@@ -204,9 +207,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Keeps the queue consistent with the library: removes tracks whose folder was removed or lost
-     * permission, and tracks a rescan excluded (e.g. `.nomedia`). Runs whenever the library
-     * changes or the UI (re)connects.
+     * Keeps the queue consistent with the library: removes the tracks of folders the user removed
+     * (see [com.hachicorp.nezh.library.QueueFilter]). Runs whenever the library changes or the UI
+     * (re)connects.
      */
     private fun keepQueueWithinLibrary() {
         lifecycleScope.launch {
@@ -222,9 +225,27 @@ class MainActivity : ComponentActivity() {
                     // distinct before filtering, so a reconnect (null -> filter) prunes again.
                     .distinctUntilChanged()
                     .filterNotNull()
-                    .collect { playerConnection.removeItemsNotAllowed(it) }
+                    .collect { filter ->
+                        // Where each queued track can still be played from (any configured folder,
+                        // with or without permission): such entries move there instead of leaving.
+                        val queue = playerConnection.state.value.queue
+                        val locations = library.locationsOf((0 until queue.size).map { queue[it].id })
+                        playerConnection.removeItemsNotAllowed(filter.copy(relocations = locations))
+                    }
             }
         }
+    }
+
+    /**
+     * Before folder [folder] is removed, while its permission is still held: the queue entries of
+     * its tracks still in other folders move to those files ([relocations]), in the saved session and
+     * in the live queue (PlaybackSessionStore.relocate). False, and the folder is not removed, if that
+     * did not finish in time: it is then cancelled, so nothing moves after the permission is gone.
+     */
+    private suspend fun moveSessionOffFolder(folder: FolderKey, relocations: Map<String, String>): Boolean {
+        if (relocations.isEmpty()) return true
+        val relocation = (application as NezhApplication).playbackSession.relocate(folder, relocations)
+        return withContext(Dispatchers.IO) { relocation.await(RELOCATION_START_TIMEOUT_MS, RELOCATION_RUN_TIMEOUT_MS) }
     }
 
     private fun launchFolderPicker(launch: () -> Unit) {
@@ -238,6 +259,10 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "MainActivity"
+        /** How long a folder removal waits for the queue to start moving (the writer may be busy saving). */
+        const val RELOCATION_START_TIMEOUT_MS = 2_500L
+        /** Once started, how long it may take (one transaction and one change on the player thread). */
+        const val RELOCATION_RUN_TIMEOUT_MS = 10_000L
     }
 }
 

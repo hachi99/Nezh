@@ -10,6 +10,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
@@ -32,6 +33,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import androidx.media3.datasource.DataSourceBitmapLoader
 import com.hachicorp.nezh.MainActivity
 import com.hachicorp.nezh.NezhApplication
+import com.hachicorp.nezh.library.FolderKey
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -69,6 +71,11 @@ class PlaybackService : MediaSessionService() {
 
     /** Where "play next" inserts. Player thread only. */
     private val anchor = PlayNextAnchor()
+
+    /** Saves the session and restores the saved one when the service starts. Player thread only. */
+    private var sessionKeeper: SessionKeeper? = null
+
+    private val sessionStore: PlaybackSessionStore get() = (application as NezhApplication).playbackSession
 
     /** The queue in the order that plays: queue indices in that order and the current entry's place in it. */
     private class PlayOrder(val shuffle: NezhShuffleOrder?, val order: IntArray, val current: Int, private val timeline: Timeline) {
@@ -110,6 +117,193 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /**
+     * The playback session across process deaths and restarts (PlaybackSessionStore): restores the
+     * saved one once, when the service starts, and from then on saves every change. Player thread.
+     *
+     * Restoring and the user's own actions are ordered on this thread: anything that sets or changes
+     * the queue before the saved session is applied ([userChangedQueue], or a change seen in
+     * [onEvents]) wins, and the saved session is not applied. An empty player is not enough to tell:
+     * the user may have emptied it. Nothing is saved until the restore is applied or given up, so
+     * the service starting empty can never overwrite the saved session.
+     *
+     * Saving: a change to the queue, the current entry, shuffle or repeat saves the whole session;
+     * play/pause, a seek or the end of playback saves the position, and so does a timer while it
+     * plays. The store merges and writes them in the background: this thread never waits.
+     */
+    private inner class SessionKeeper(private val player: ExoPlayer) : Player.Listener {
+        private var restoring = true
+        private var changedMeanwhile = false
+        private var applying = false
+        private var stopped = false
+
+        private val positionTimer = object : Runnable {
+            override fun run() {
+                savePosition()
+                playerHandler.postDelayed(this, POSITION_SAVE_INTERVAL_MS)
+            }
+        }
+
+        /** A queue command or new items arrived: if the saved session is not applied yet, it will not be. */
+        fun userChangedQueue() {
+            if (restoring) changedMeanwhile = true
+        }
+
+        /** The saved session was read ([restored] null: none was ever saved). */
+        fun restore(restored: PlaybackSessionStore.Restored?) {
+            if (stopped || !restoring) return
+            when {
+                restored == null -> Unit
+                changedMeanwhile || player.mediaItemCount > 0 -> Log.i(TAG, "Saved session not restored: the queue was set first")
+                else -> apply(restored)
+            }
+            restoring = false
+            // What the player has now is the session from here on: the restored one, or the user's.
+            if (restored != null || changedMeanwhile) saveAll()
+        }
+
+        /**
+         * Puts [restored] in the player, paused. Shuffle and repeat go first, on the empty queue, so
+         * turning shuffle on makes no order of its own (ShuffleFromCurrentTrack); setting the items
+         * makes a new order, which the saved one then replaces; the "play next" block comes last.
+         */
+        @OptIn(UnstableApi::class) // setShuffleOrder
+        private fun apply(restored: PlaybackSessionStore.Restored) {
+            val plan = restored.plan
+            applying = true
+            try {
+                player.shuffleModeEnabled = plan.shuffleEnabled
+                player.repeatMode = plan.repeatMode
+                if (plan.entries.isEmpty()) return
+                player.playWhenReady = false
+                player.setMediaItems(restored.items, plan.currentIndex, plan.positionMs)
+                plan.shuffleOrder?.let { order ->
+                    player.setShuffleOrder(NezhShuffleOrder.ofPlayOrder(order.toIntArray(), { player.currentMediaItemIndex }))
+                }
+                anchor.restore(plan.playNextBlock)
+                player.prepare()
+                Log.i(TAG, "Session restored: ${plan.entries.size} entries, shuffle=${plan.shuffleEnabled}, paused")
+            } finally {
+                applying = false
+            }
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) updateTimer()
+            if (applying) return
+            val structural = events.containsAny(
+                Player.EVENT_TIMELINE_CHANGED,
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                Player.EVENT_REPEAT_MODE_CHANGED,
+            )
+            if (restoring) {
+                if (structural) changedMeanwhile = true
+                return
+            }
+            when {
+                structural -> saveAll()
+                events.containsAny(
+                    Player.EVENT_POSITION_DISCONTINUITY,
+                    Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    Player.EVENT_PLAYBACK_STATE_CHANGED,
+                ) -> savePosition()
+            }
+        }
+
+        /**
+         * A folder is being removed: the entries of [folder] whose track is in [locations] move to
+         * those files (PlaybackSessionStore.relocate), and the session is saved. Not a user action:
+         * a restore still to come is not given up for it (the saved session it reads is moved too).
+         */
+        fun relocate(folder: FolderKey, locations: Map<String, String>) {
+            if (stopped) return
+            for (index in 0 until player.mediaItemCount) {
+                val item = player.getMediaItemAt(index)
+                val target = locations[item.mediaId] ?: continue
+                val uri = item.requestMetadata.mediaUri ?: continue
+                if (FolderKey.of(uri) != folder || uri.toString() == target) continue
+                relocate(player, index, item.relocatedTo(target.toUri()))
+            }
+            saveAll()
+        }
+
+        /** Saves the whole session as it is now. */
+        fun saveAll() {
+            if (restoring || stopped) return
+            capture()?.let { sessionStore.save(SessionWrite.Full(it)) }
+        }
+
+        private fun savePosition() {
+            if (restoring || stopped) return
+            sessionStore.save(SessionWrite.Position(player.currentMediaItem?.entryId(), position(), player.playWhenReady))
+        }
+
+        private fun updateTimer() {
+            playerHandler.removeCallbacks(positionTimer)
+            if (player.isPlaying && !stopped) playerHandler.postDelayed(positionTimer, POSITION_SAVE_INTERVAL_MS)
+        }
+
+        /** The session as the player has it; null if an entry has no id or no file (never expected). */
+        @OptIn(UnstableApi::class) // shuffleOrder
+        private fun capture(): SavedSession? {
+            val timeline = player.currentTimeline
+            val window = Timeline.Window()
+            val entries = ArrayList<SavedEntry>(timeline.windowCount)
+            for (i in 0 until timeline.windowCount) {
+                val item = timeline.getWindow(i, window).mediaItem
+                val entryId = item.entryId()
+                val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
+                if (entryId == null || uri == null) {
+                    Log.e(TAG, "Queue entry $i has no entry id or no file; session not saved")
+                    return null
+                }
+                entries += SavedEntry(entryId, item.mediaId, uri.toString())
+            }
+            val shuffle = player.shuffleModeEnabled
+            return SavedSession(
+                entries = entries,
+                currentEntryId = player.currentMediaItem?.entryId(),
+                positionMs = position(),
+                wasPlaying = player.playWhenReady,
+                shuffleEnabled = shuffle,
+                shuffleOrder = if (shuffle && entries.isNotEmpty()) shuffleOrderOf(player)?.playOrderArray()?.toList() else null,
+                repeatMode = player.repeatMode,
+                playNextBlock = if (entries.isEmpty()) emptyList() else anchor.members,
+            )
+        }
+
+        private fun position(): Long =
+            savedPosition(player.currentPosition, player.duration, player.playbackState == Player.STATE_ENDED)
+
+        /** The service is going away: nothing more is saved or restored. */
+        fun stop() {
+            stopped = true
+            playerHandler.removeCallbacks(positionTimer)
+        }
+    }
+
+    /**
+     * Media3 cannot change the file of a queue item in place: replaceMediaItem adds the new item
+     * right after the old one and removes the old one, in one change. Told to play the new item
+     * right after the old one, the shuffle order gives it exactly the old one's place. The current
+     * entry is prepared again from its new file, at the position it was at. Player thread.
+     */
+    @OptIn(UnstableApi::class) // shuffleOrder
+    private fun relocate(player: ExoPlayer, index: Int, item: MediaItem) {
+        val wasCurrent = index == player.currentMediaItemIndex
+        val position = player.currentPosition
+        val shuffle = player.shuffleOrder as? NezhShuffleOrder
+        shuffle?.placeNextInsertionAfter(shuffle.positionOf(index))
+        try {
+            player.replaceMediaItem(index, item)
+        } finally {
+            shuffle?.clearNextInsertion()
+        }
+        if (wasCurrent) player.seekTo(index, position)
+    }
+
     @OptIn(UnstableApi::class) // setBitmapLoader
     override fun onCreate() {
         super.onCreate()
@@ -122,12 +316,24 @@ class PlaybackService : MediaSessionService() {
             player.addListener(ErrorRecovery(player).also { errorRecovery = it })
             player.addListener(CurrentTrackReporter { id -> (application as NezhApplication).library.onPlaybackTrackChanged(id) })
             player.addListener(PlayNextBlockKeeper(player))
+            // After the block keeper: a saved session already has the block as it now is.
+            player.addListener(SessionKeeper(player).also { sessionKeeper = it })
             MediaSession.Builder(this, SessionPlayer(player))
                 .setCallback(SessionCallback())
                 .setSessionActivity(createSessionActivity())
                 .setBitmapLoader(createBitmapLoader())
                 .build()
         }
+        // Relocations of the saved session before a folder is removed reach the live queue too.
+        sessionStore.attach { folder, locations, applied ->
+            val posted = playerHandler.post {
+                sessionKeeper?.relocate(folder, locations)
+                applied()
+            }
+            if (!posted) applied() // the service is gone: there is no live queue to move
+        }
+        // Read in the background; applied on the player thread, ordered with the controllers' commands.
+        sessionStore.load { restored -> playerHandler.post { sessionKeeper?.restore(restored) } }
     }
 
     /** Runs [block] on the player thread and waits for its result (main thread → player thread). */
@@ -171,6 +377,8 @@ class PlaybackService : MediaSessionService() {
         if (session != null) {
             try {
                 onPlayerThread {
+                    // Not a save point: the session is saved as it changes (the process may die without this).
+                    sessionKeeper?.stop()
                     session.player.release()
                     session.release()
                 }
@@ -178,6 +386,7 @@ class PlaybackService : MediaSessionService() {
                 Log.e(TAG, "Could not release the player and session", e)
             }
         }
+        sessionStore.detach()
         playbackThread.quitSafely()
         (application as NezhApplication).library.onPlaybackTrackChanged(null)
         super.onDestroy()
@@ -225,6 +434,7 @@ class PlaybackService : MediaSessionService() {
                             .add(PLAY_NEXT_COMMAND)
                             .add(ADD_TO_QUEUE_COMMAND)
                             .add(REMOVE_ENTRIES_COMMAND)
+                            .add(RELOCATE_ENTRIES_COMMAND)
                             .add(CLEAR_UPCOMING_COMMAND)
                             .add(PLAY_ENTRY_COMMAND)
                             .build()
@@ -252,6 +462,7 @@ class PlaybackService : MediaSessionService() {
                 ACTION_PLAY_NEXT -> queueCommand { insert(it, args, playNext = true) }
                 ACTION_ADD_TO_QUEUE -> queueCommand { insert(it, args, playNext = false) }
                 ACTION_REMOVE_ENTRIES -> queueCommand { removeEntries(it, args) }
+                ACTION_RELOCATE_ENTRIES -> queueCommand { relocateEntries(it, args) }
                 ACTION_CLEAR_UPCOMING -> queueCommand { clearUpcoming(it, args) }
                 ACTION_PLAY_ENTRY -> queueCommand { playEntry(it, args) }
                 else -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
@@ -269,7 +480,8 @@ class PlaybackService : MediaSessionService() {
                 Log.e(TAG, "Queue command outside the player thread or without a player; ignored")
                 return SessionResult(SessionError.ERROR_UNKNOWN)
             }
-            return command(player)
+            sessionKeeper?.userChangedQueue()
+            return command(player).also { sessionKeeper?.saveAll() }
         }
 
         /**
@@ -426,6 +638,29 @@ class PlaybackService : MediaSessionService() {
         }
 
         /**
+         * Moves entries to another file of the same track: [EXTRA_ENTRY_IDS] to [EXTRA_URIS], pairwise
+         * (a folder was removed, but the track is still in the library through another folder). Each
+         * entry keeps its id, its place in the queue and in the shuffle order, and its place in the
+         * "play next" block; the current one keeps its position and play/pause. Entries no longer in
+         * the queue, or already on that file, are left alone.
+         */
+        private fun relocateEntries(player: ExoPlayer, args: Bundle): SessionResult {
+            val ids = args.getStringArray(EXTRA_ENTRY_IDS)
+            val uris = args.getStringArray(EXTRA_URIS)
+            if (ids == null || uris == null || ids.size != uris.size) return SessionResult(SessionError.ERROR_BAD_VALUE)
+            var changed = false
+            ids.indices.forEach { i ->
+                val index = player.indexOfEntry(ids[i]) ?: return@forEach
+                val uri = uris[i].toUri()
+                val item = player.getMediaItemAt(index)
+                if (item.localConfiguration?.uri == uri) return@forEach
+                relocate(player, index, item.relocatedTo(uri))
+                changed = true
+            }
+            return succeeded(changed)
+        }
+
+        /**
          * Removes every entry after the current one in the order that plays (the shuffle order with
          * shuffle); the current entry keeps playing. Refused if the current entry is not
          * [EXTRA_EXPECT_CURRENT] (when given): the user cleared what followed another one.
@@ -519,6 +754,8 @@ class PlaybackService : MediaSessionService() {
                     UnsupportedOperationException("Adding media items is not allowed for this controller")
                 )
             }
+            // New items from a controller (a new queue, or an addition): they win over the saved session.
+            sessionKeeper?.userChangedQueue()
             val start = SystemClock.elapsedRealtime()
             val resolved = mediaItems.map { item ->
                 item.preparedForQueue()
@@ -671,6 +908,8 @@ class PlaybackService : MediaSessionService() {
         private const val TAG = "PlaybackService"
         /** Generous: building or releasing the player takes milliseconds. */
         private const val PLAYER_THREAD_TIMEOUT_S = 10L
+        /** While playing, the position is saved this often (and at once on pause, seek and track change). */
+        private const val POSITION_SAVE_INTERVAL_MS = 10_000L
 
         internal const val ACTION_ITEM_SKIPPED = "com.hachicorp.nezh.ITEM_SKIPPED"
         internal const val ACTION_PLAYBACK_STOPPED = "com.hachicorp.nezh.PLAYBACK_STOPPED"
@@ -682,6 +921,9 @@ class PlaybackService : MediaSessionService() {
         internal const val ACTION_ADD_TO_QUEUE = "com.hachicorp.nezh.ADD_TO_QUEUE"
         internal const val ACTION_REMOVE_ENTRIES = "com.hachicorp.nezh.REMOVE_ENTRY"
         internal const val ACTION_CLEAR_UPCOMING = "com.hachicorp.nezh.CLEAR_UPCOMING"
+        internal const val ACTION_RELOCATE_ENTRIES = "com.hachicorp.nezh.RELOCATE_ENTRIES"
+        /** RELOCATE_ENTRIES: the new file of each entry in EXTRA_ENTRY_IDS, in the same order. */
+        internal const val EXTRA_URIS = "uris"
         internal const val ACTION_PLAY_ENTRY = "com.hachicorp.nezh.PLAY_ENTRY"
         /** The entry a command is about (MOVE_ENTRY, PLAY_ENTRY). */
         internal const val EXTRA_COMMAND_ENTRY_ID = "entryId"
@@ -718,6 +960,7 @@ class PlaybackService : MediaSessionService() {
         internal val ADD_TO_QUEUE_COMMAND = SessionCommand(ACTION_ADD_TO_QUEUE, Bundle.EMPTY)
         internal val REMOVE_ENTRIES_COMMAND = SessionCommand(ACTION_REMOVE_ENTRIES, Bundle.EMPTY)
         internal val CLEAR_UPCOMING_COMMAND = SessionCommand(ACTION_CLEAR_UPCOMING, Bundle.EMPTY)
+        internal val RELOCATE_ENTRIES_COMMAND = SessionCommand(ACTION_RELOCATE_ENTRIES, Bundle.EMPTY)
         internal val PLAY_ENTRY_COMMAND = SessionCommand(ACTION_PLAY_ENTRY, Bundle.EMPTY)
 
         /**
@@ -798,6 +1041,16 @@ internal fun MediaController.requestRemove(entryIds: List<String>, keepCurrent: 
         Bundle().apply {
             putStringArray(PlaybackService.EXTRA_ENTRY_IDS, entryIds.toTypedArray())
             putBoolean(PlaybackService.EXTRA_KEEP_CURRENT, keepCurrent)
+        },
+    )
+
+/** Asks the session to move each entry of [relocations] (entry id → document URI) to that file of the same track. */
+internal fun MediaController.requestRelocate(relocations: Map<String, String>): ListenableFuture<SessionResult> =
+    sendCustomCommand(
+        PlaybackService.RELOCATE_ENTRIES_COMMAND,
+        Bundle().apply {
+            putStringArray(PlaybackService.EXTRA_ENTRY_IDS, relocations.keys.toTypedArray())
+            putStringArray(PlaybackService.EXTRA_URIS, relocations.values.toTypedArray())
         },
     )
 

@@ -187,6 +187,19 @@ interface TrackDao {
     )
     fun documentUriOf(trackId: String): String?
 
+    /** Every place each of [trackIds] is found: one row per configured folder that has it, whatever its status. */
+    @Query(
+        """
+        SELECT ft.trackId, f.authority, f.treeDocumentId, f.position, ft.documentUri
+        FROM folder_tracks ft JOIN folders f ON f.id = ft.folderId
+        WHERE ft.trackId IN (:trackIds)
+        """
+    )
+    fun locations(trackIds: List<String>): List<TrackLocation>
+
+    @Query("SELECT trackId FROM folder_tracks WHERE folderId = :folderId")
+    fun trackIdsIn(folderId: String): List<String>
+
     @Query("SELECT COUNT(*) FROM tracks")
     fun count(): Int
 }
@@ -211,3 +224,59 @@ interface ArtworkDao {
     @Query("SELECT COALESCE(SUM(sizeBytes), 0) FROM artwork")
     fun totalSize(): Long
 }
+
+/** What the library index knows about a queued track, to rebuild its queue item. */
+data class QueuedTrackInfo(
+    val trackId: String,
+    val title: String?,
+    val displayName: String,
+    val artworkFile: String?,
+)
+
+/** The saved playback session. The whole session is replaced in one transaction (PlaybackSessionStore). */
+@Dao
+interface PlaybackSessionDao {
+    @Query("SELECT * FROM playback_session WHERE id = 0")
+    fun session(): PlaybackSessionEntity?
+
+    @Query("SELECT * FROM playback_queue_entries ORDER BY queueIndex")
+    fun entries(): List<PlaybackQueueEntryEntity>
+
+    @Upsert
+    fun upsertSession(session: PlaybackSessionEntity)
+
+    @Insert
+    fun insertEntries(entries: List<PlaybackQueueEntryEntity>)
+
+    @Query("DELETE FROM playback_queue_entries")
+    fun deleteEntries()
+
+    @Query("DELETE FROM playback_session")
+    fun deleteSession()
+
+    @Query("UPDATE playback_queue_entries SET documentUri = :documentUri WHERE entryId = :entryId")
+    fun updateDocumentUri(entryId: String, documentUri: String)
+
+    /** Updates the position of the saved session; changes nothing if there is none. */
+    @Query("UPDATE playback_session SET currentEntryId = :currentEntryId, positionMs = :positionMs, wasPlaying = :wasPlaying, savedAt = :savedAt WHERE id = 0")
+    fun updatePosition(currentEntryId: String?, positionMs: Long, wasPlaying: Boolean, savedAt: Long)
+
+    @Query(
+        """
+        SELECT t.id AS trackId, t.title, t.displayName, a.fileName AS artworkFile
+        FROM tracks t LEFT JOIN artwork a ON a.hash = t.artworkHash
+        WHERE t.id IN (:trackIds)
+        """
+    )
+    fun trackInfo(trackIds: List<String>): List<QueuedTrackInfo>
+}
+
+/** A track's file as reached through one configured folder ([authority] + [treeDocumentId]). */
+data class TrackLocation(
+    val trackId: String,
+    val authority: String,
+    val treeDocumentId: String,
+    /** The folder's place in the user's folder list. */
+    val position: Int,
+    val documentUri: String,
+)
