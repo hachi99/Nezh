@@ -1,106 +1,121 @@
 # Nezh
 
-**Tu música. Tus reglas.**
+Nezh is an independent local music player for Android, designed for managing and playing personal music collections.
 
-Nezh es un reproductor de música independiente para Android, creado alrededor de una idea sencilla: tu música debe pertenecerte.
+The project focuses on local music playback, user-controlled library organization, and a straightforward listening experience without requiring streaming services or user accounts.
 
-Diseñado para quienes prefieren tener su propia colección musical, organizarla a su manera y escucharla sin distracciones innecesarias.
+## About
 
-Sin suscripciones de streaming. Sin algoritmos que decidan qué deberías escuchar. Solo tu música, a tu manera.
+Nezh is an Android music player that works with music files stored on the device.
 
-## Acerca del proyecto
+Instead of scanning the entire device storage, Nezh allows users to select the folders they want to include in their music library. This helps keep music collections separate from unrelated audio files, such as voice recordings, downloaded files, and messaging app audio.
 
-Nezh es un reproductor de música local enfocado en bibliotecas personales, control del usuario y una experiencia de reproducción sencilla.
+The application maintains a local music library and provides different ways to browse and play its contents.
 
-En lugar de analizar todo el almacenamiento del dispositivo, Nezh permite seleccionar exactamente qué carpetas formarán parte de la biblioteca musical.
+## Project Principles
 
-De esta manera, la aplicación mantiene el control en manos del usuario y evita mezclar música con archivos de audio de otras aplicaciones, como grabaciones de voz, descargas o mensajes.
+- **Reliability:** Consistent and dependable playback is a core development priority.
+- **User control:** Users decide how their music library is organized and managed.
+- **Local-first:** Music playback and library management do not depend on streaming services.
+- **Simplicity:** The interface focuses on essential music library and playback functionality.
 
-El objetivo es ofrecer un reproductor musical para Android confiable, ligero y moderno.
+## Features
 
-## Principios del proyecto
+### Implemented
 
-- **Tu música, tus reglas.** Tú decides qué contenido forma parte de tu biblioteca.
-- **Enfoque local.** Tu música está almacenada en tu dispositivo y disponible para reproducirse sin depender de servicios de streaming.
-- **Privacidad.** Sin seguimiento ni recopilación innecesaria de datos.
-- **Simplicidad.** Una experiencia centrada en escuchar música, sin funciones innecesarias.
-- **Control.** Tus carpetas, tu música y tus hábitos de escucha.
+**Music Library**
+- Select and manage multiple music folders.
+- Folder selection through Android Storage Access Framework (SAF).
+- Recursive scanning of selected folders and subdirectories.
+- Persistent access permissions for selected folders.
+- Exclusion of directories containing `.nomedia`.
+- Detection and prevention of duplicate library entries.
+- Handling of inaccessible folders and files.
+- Local indexing of music metadata.
 
-## Características
+**Library Navigation**
+- Browse music by songs, artists, albums, and genres.
+- Dedicated artist, album, and genre views.
+- Artist navigation to albums and their tracks.
+- Genre navigation to artists, albums, and tracks.
+- Contextual album grouping when browsing artists and genres.
+- Shuffle playback within artist, album, and genre detail views.
 
-### Implementadas
+**Playback**
+- Local audio playback.
+- Background playback.
+- Android MediaSession integration.
+- Playback controls through system media controls.
+- Persistent playback sessions.
+- Restoration of the playback queue and playback position.
+- Restoration of shuffle and repeat states.
+- Support for Play Next.
+- Playback session recovery after application or device restarts.
+- Handling of inaccessible tracks during playback restoration.
 
-- Reproducción de música local.
-- Administración de biblioteca mediante selección de carpetas.
-- Selección de múltiples carpetas musicales mediante Android Storage Access Framework (SAF).
-- Exploración recursiva de carpetas y subcarpetas.
-- Persistencia de permisos de acceso a las carpetas seleccionadas.
-- Reproducción en segundo plano.
-- Controles de reproducción mediante Android MediaSession.
-- Cola de reproducción en memoria.
-- Exclusión de directorios `.nomedia`.
-- Prevención de entradas duplicadas en la biblioteca.
-- Manejo básico de carpetas y archivos inaccesibles.
+**Application**
+- Persistent local library database.
+- Metadata indexing and storage.
+- Playback state management.
+- Open-source third-party dependency notices and license information.
 
-### En desarrollo y planeadas
+### Planned
 
-- Mejor compatibilidad con diferentes formatos de audio.
-- Mejoras en la extracción y presentación de metadatos.
-- Optimización del análisis de bibliotecas musicales.
-- Mejoras en la estabilidad de reproducción.
-- Organización alfabética de canciones con separadores por letra.
-- Opciones adicionales de organización de la biblioteca.
+The following features are still under development or planned for future releases:
 
-Las características y prioridades pueden cambiar conforme avance el desarrollo.
+- Local playlist creation and management.
+- Audio ducking.
+- Improved audio format compatibility.
+- Additional library organization options.
+- Further playback and performance improvements.
+- Additional library synchronization and backup capabilities.
 
-## Tecnologías utilizadas
+This list may change as development progresses.
 
-Nezh está siendo desarrollado para Android utilizando:
+## Technologies
 
-- **Kotlin:** lenguaje principal de programación.
-- **Jetpack Compose:** construcción de la interfaz de usuario.
-- **Android Media3 / ExoPlayer:** motor de reproducción de audio.
-- **MediaSessionService:** reproducción en segundo plano y controles multimedia del sistema.
-- **Storage Access Framework (SAF):** acceso controlado por el usuario a las carpetas musicales.
-- **Kotlin Coroutines y Flow:** operaciones asíncronas y gestión reactiva del estado.
+Nezh is developed for Android using the following technologies:
 
-## Formatos de audio
+- **Kotlin:** Primary programming language.
+- **Jetpack Compose:** User interface development.
+- **AndroidX Media3 / ExoPlayer:** Audio playback engine.
+- **MediaSessionService:** Background playback and system media controls.
+- **Android Storage Access Framework (SAF):** User-controlled access to music folders.
+- **Room:** Local database for library indexing and metadata persistence.
+- **Kotlin Coroutines and Flow:** Asynchronous operations and reactive state management.
 
-La compatibilidad con diferentes formatos es uno de los aspectos que se encuentran en desarrollo.
+## Audio Format Compatibility
 
-Formatos contemplados:
+Audio format compatibility depends on the decoders available on the Android platform and the capabilities of the device.
 
-| Prioridad | Formatos |
-|---|---|
-| Esenciales | MP3, FLAC, M4A / AAC |
-| Adicionales | WAV, OGG Vorbis, Opus |
+Nezh uses Android's available decoding capabilities through its playback engine. Consequently, support for certain formats may vary between devices and Android versions.
 
-La compatibilidad real depende de los decodificadores disponibles en Android y del dispositivo utilizado.
+Formats without an available compatible decoder cannot be guaranteed to play.
 
-## Estado del proyecto
+## Project Status
 
-🚧 **Desarrollo temprano — Etapa MVP**
+**Currently in active development.**
 
-Nezh se encuentra actualmente en desarrollo activo.
+Nezh has progressed beyond its initial playback and folder-management implementation. Core library navigation, metadata indexing, and persistent playback session functionality are implemented.
 
-Las funciones principales de reproducción y administración de bibliotecas mediante carpetas ya están implementadas. Sin embargo, todavía se están trabajando aspectos como la compatibilidad de formatos, los metadatos, el rendimiento y la estabilidad de reproducción.
+Development is ongoing, and some planned features have not yet been implemented.
 
-Es posible encontrar cambios frecuentes, características incompletas y errores.
+The application is not yet considered a stable release. Bugs, incomplete functionality, and changes to existing features may occur during development.
 
-## Componentes de terceros
+## Third-Party Components
 
-Nezh incluye bibliotecas de terceros de código abierto; la app las lista, con sus licencias completas, en Carpetas → «Aviso de licencias».
+Nezh uses open-source third-party libraries and components.
 
-## Filosofía
+Their respective license notices and copyright information are available within the application under:
 
-La música es personal.
+**More → License Notices**
 
-Nezh nace de la idea de que escuchar música no debería requerir suscripciones, recomendaciones, cuentas o algoritmos.
+## Project Philosophy
 
-Tú eliges tu música. Tú decides dónde almacenarla. Tú decides cómo escucharla.
+Nezh is built around the idea that a music player should give users control over their own music collections.
 
-**Tu música. Tus reglas.**
+It does not require a streaming subscription or an online music catalog. Its purpose is to provide a way to organize and listen to music stored locally on an Android device.
 
 ---
 
-*Nezh es un proyecto independiente y no está afiliado a ningún servicio de streaming musical ni fabricante de hardware.*
+*Nezh is an independent project and is not affiliated with any music streaming service or hardware manufacturer.*
