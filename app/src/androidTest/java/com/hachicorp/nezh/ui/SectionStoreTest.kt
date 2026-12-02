@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hachicorp.nezh.ui.Section.ALBUMS
+import com.hachicorp.nezh.ui.Section.ARTISTS
+import com.hachicorp.nezh.ui.Section.GENRES
 import com.hachicorp.nezh.ui.Section.MORE
 import com.hachicorp.nezh.ui.Section.MUSIC
 import com.hachicorp.nezh.ui.Section.PLAYLISTS
@@ -95,8 +97,33 @@ class SectionStoreTest {
             .putString("last_visited", "gone")
             .commit()
         val settings = open().second
-        assertEquals(listOf(SEARCH, MORE, MUSIC, Section.ARTISTS, ALBUMS, PLAYLISTS), settings.layout.order)
-        assertEquals(setOf(ALBUMS), settings.layout.hidden)
+        assertEquals(listOf(SEARCH, MORE, MUSIC, ARTISTS, ALBUMS, GENRES, PLAYLISTS), settings.layout.order)
+        assertEquals(setOf(ALBUMS, GENRES), settings.layout.hidden)
         assertEquals(null, settings.lastVisited)
+    }
+
+    /** What an existing user has on disk from before Géneros: their bar stays as it was, Géneros comes last and hidden. */
+    @Test
+    fun aConfigurationSavedBeforeGenresExistedGetsGenresHiddenAtTheEnd() {
+        context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+            .putString("order", "more,music,artists,albums,playlists,search")
+            .putString("hidden", "albums")
+            .putString("last_visited", "playlists")
+            .commit()
+        val settings = open().second
+        assertEquals(listOf(MORE, MUSIC, ARTISTS, ALBUMS, PLAYLISTS, SEARCH, GENRES), settings.layout.order)
+        assertEquals(listOf(MORE, MUSIC, ARTISTS, PLAYLISTS, SEARCH), settings.layout.bar)
+        assertEquals(listOf(ALBUMS, GENRES), settings.layout.hiddenInOrder)
+        assertEquals(PLAYLISTS, settings.lastVisited)
+    }
+
+    @Test
+    fun genresShownAndMovedIsReadBackAsSuch() {
+        val (store, _) = open()
+        val layout = SectionLayout.Default.withVisible(GENRES, true).moved(3, 0)
+        store.setLayout(layout)
+        store.setLastVisited(GENRES)
+        assertEquals(SectionSettings(layout, GENRES), open().second)
+        assertEquals(GENRES, layout.bar.first())
     }
 }

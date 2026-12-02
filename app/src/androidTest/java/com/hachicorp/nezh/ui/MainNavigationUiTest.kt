@@ -60,6 +60,7 @@ import com.hachicorp.nezh.playback.QueueItem
 import com.hachicorp.nezh.playback.QueueSnapshot
 import com.hachicorp.nezh.ui.Section.ALBUMS
 import com.hachicorp.nezh.ui.Section.ARTISTS
+import com.hachicorp.nezh.ui.Section.GENRES
 import com.hachicorp.nezh.ui.Section.MORE
 import com.hachicorp.nezh.ui.Section.MUSIC
 import com.hachicorp.nezh.ui.Section.PLAYLISTS
@@ -82,10 +83,11 @@ class MainNavigationUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val labels = mapOf(MUSIC to uiText(R.string.section_music), ARTISTS to uiText(R.string.section_artists), ALBUMS to uiText(R.string.section_albums), PLAYLISTS to uiText(R.string.section_playlists), SEARCH to uiText(R.string.section_search), MORE to uiText(R.string.section_more))
+    private val labels = mapOf(MUSIC to uiText(R.string.section_music), ARTISTS to uiText(R.string.section_artists), ALBUMS to uiText(R.string.section_albums), GENRES to uiText(R.string.section_genres), PLAYLISTS to uiText(R.string.section_playlists), SEARCH to uiText(R.string.section_search), MORE to uiText(R.string.section_more))
     private val placeholders = mapOf(
         ARTISTS to uiText(R.string.placeholder_artists),
         ALBUMS to uiText(R.string.placeholder_albums),
+        GENRES to uiText(R.string.placeholder_genres),
         PLAYLISTS to uiText(R.string.placeholder_playlists),
         SEARCH to uiText(R.string.placeholder_search),
     )
@@ -165,7 +167,8 @@ class MainNavigationUiTest {
     fun theBarShowsTheSixSectionsInOrderEachWithItsLabelAndARoomyTouchArea() {
         show()
         assertEquals(listOf(MUSIC, ARTISTS, ALBUMS, PLAYLISTS, SEARCH, MORE), barSections())
-        Section.entries.forEach { section ->
+        compose.onAllNodes(hasText(labels.getValue(GENRES)) and isTab).assertCountEquals(0) // hidden by default
+        SectionLayout.Default.bar.forEach { section ->
             val bounds = barItem(section).assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("$section is tall enough to touch", bounds.height >= 48.dp)
         }
@@ -175,7 +178,7 @@ class MainNavigationUiTest {
     @Test
     fun eachSectionOpensFromTheBarWithTheMiniPlayerJustAboveTheBar() {
         show()
-        Section.entries.forEach { section ->
+        SectionLayout.Default.bar.forEach { section ->
             open(section)
             barItem(section).assertIsSelected()
             assertTitle(labels.getValue(section))
@@ -194,7 +197,7 @@ class MainNavigationUiTest {
     @Test
     fun theMiniPlayerStillWorksInEverySection() {
         show()
-        Section.entries.forEach { section ->
+        SectionLayout.Default.bar.forEach { section ->
             open(section)
             miniPlayer().performClick()
         }
@@ -225,12 +228,13 @@ class MainNavigationUiTest {
     private var barWidth by mutableStateOf(411.dp)
     private var fontScale by mutableStateOf(1f)
     private var barSelected by mutableStateOf(MUSIC)
+    private var barShown: List<Section> by mutableStateOf(Section.entries)
 
     private fun showBarAlone() {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 NezhTheme {
-                    Box(Modifier.width(barWidth)) { SectionBar(sections = Section.entries, selected = barSelected, onSelect = { barSelected = it }) }
+                    Box(Modifier.width(barWidth)) { SectionBar(sections = barShown, selected = barSelected, onSelect = { barSelected = it }) }
                 }
             }
         }
@@ -238,7 +242,7 @@ class MainNavigationUiTest {
 
     /** Each label: one line, nothing cut, inside its item, and the item at least 48 dp each way. */
     private fun assertWholeLabels(config: String) {
-        Section.entries.forEach { section ->
+        barShown.forEach { section ->
             val item = barItem(section).getUnclippedBoundsInRoot()
             val labelNode = compose.onNode(hasText(labels.getValue(section)) and hasAnyAncestor(isTab), useUnmergedTree = true)
             val label = labelNode.getUnclippedBoundsInRoot()
@@ -266,12 +270,13 @@ class MainNavigationUiTest {
     }
 
     @Test
-    fun onACommonPhoneTheSixSectionsFitWithoutScrolling() {
+    fun onACommonPhoneTheSixDefaultSectionsFitWithoutScrolling() {
+        barShown = SectionLayout.Default.bar
         showBarAlone()
         barWidth = 360.dp
         compose.waitForIdle()
         compose.onNode(hasScrollAction()).assertDoesNotExist()
-        Section.entries.forEach { barItem(it).assertIsDisplayed() }
+        barShown.forEach { barItem(it).assertIsDisplayed() }
     }
 
     @Test
@@ -303,7 +308,7 @@ class MainNavigationUiTest {
 
     @Test
     fun moreListsItsOptionsInOrderAndNoHiddenGroupWhenNothingIsHidden() {
-        show()
+        show(SectionSettings(SectionLayout.Default.withVisible(GENRES, true))) // every section in the bar
         open(MORE)
         compose.onNodeWithText(uiText(R.string.more_hidden_sections)).assertDoesNotExist()
         val rows = listOf(uiText(R.string.more_edit_sections), uiText(R.string.more_music_folders), uiText(R.string.licenses_title))
@@ -348,6 +353,22 @@ class MainNavigationUiTest {
         assertEquals(start, settings)
     }
 
+    /** Géneros is hidden by default: Más lists it and opens it, and it stays out of the bar. */
+    @Test
+    fun genresIsHiddenByDefaultAndOpensFromMore() {
+        show()
+        open(MORE)
+        compose.onNodeWithText(uiText(R.string.more_hidden_sections)).assertIsDisplayed()
+        compose.onNode(hasText(labels.getValue(GENRES)) and isTab.not()).performClick()
+        compose.onNodeWithText(placeholders.getValue(GENRES)).assertIsDisplayed()
+        assertTitle(labels.getValue(GENRES))
+        barItem(MORE).assertIsSelected()
+        compose.onAllNodes(hasText(labels.getValue(GENRES)) and isTab).assertCountEquals(0)
+        assertEquals("nothing saved changed", SectionSettings().layout, settings.layout)
+        assertEquals(GENRES, visited.last())
+        assertTrue(calls.isEmpty())
+    }
+
     @Test
     fun hiddenMusicOpenedFromMoreIsTheRealLibrary() {
         show(SectionSettings(SectionLayout.Default.withVisible(MUSIC, false)))
@@ -388,6 +409,14 @@ class MainNavigationUiTest {
             editRow(section).assertIsOn()
             barItem(section).assertIsDisplayed()
         }
+        // Géneros starts hidden: shown, then hidden again.
+        editRow(GENRES).assertIsOff().performClick()
+        editRow(GENRES).assertIsOn()
+        barItem(GENRES).assertIsDisplayed()
+        assertEquals(listOf(MUSIC, ARTISTS, ALBUMS, GENRES, PLAYLISTS, SEARCH, MORE), barSections())
+        editRow(GENRES).performClick()
+        editRow(GENRES).assertIsOff()
+        compose.onAllNodes(hasText(labels.getValue(GENRES)) and isTab).assertCountEquals(0)
         assertEquals(SectionLayout.Default, settings.layout)
     }
 
@@ -395,22 +424,23 @@ class MainNavigationUiTest {
     fun allFiveCanBeHiddenAndMoreCannot() {
         show()
         openFromMore(uiText(R.string.more_edit_sections))
-        editRow(MORE).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+        editRow(MORE).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState)).performScrollTo()
         compose.onNodeWithText(uiText(R.string.section_always_visible)).assertIsDisplayed()
         listOf(MUSIC, ARTISTS, ALBUMS, PLAYLISTS, SEARCH).forEach { editRow(it).performClick() }
         assertEquals(listOf(MORE), barSections())
         barItem(MORE).assertIsSelected()
         open(MORE)
-        listOf(uiText(R.string.section_music), uiText(R.string.section_artists), uiText(R.string.section_albums), uiText(R.string.section_playlists), uiText(R.string.section_search)).forEach { compose.onNode(hasText(it) and isTab.not()).assertIsDisplayed() }
+        listOf(uiText(R.string.section_music), uiText(R.string.section_artists), uiText(R.string.section_albums), uiText(R.string.section_genres), uiText(R.string.section_playlists), uiText(R.string.section_search)).forEach { compose.onNode(hasText(it) and isTab.not()).assertIsDisplayed() }
     }
 
     @Test
     fun moreCanBeDraggedToTheTopAndHiddenSectionsStayHidden() {
         show(SectionSettings(SectionLayout.Default.withVisible(ALBUMS, false)))
         openFromMore(uiText(R.string.more_edit_sections))
-        dragRow(editRow(MORE), rows = -5f)
-        assertEquals(listOf(MORE, MUSIC, ARTISTS, ALBUMS, PLAYLISTS, SEARCH), settings.layout.order)
-        assertEquals(setOf(ALBUMS), settings.layout.hidden)
+        editRow(MORE).performScrollTo() // the last row: below the screen's edge on small screens
+        dragRow(editRow(MORE), rows = -6f)
+        assertEquals(listOf(MORE, MUSIC, ARTISTS, ALBUMS, GENRES, PLAYLISTS, SEARCH), settings.layout.order)
+        assertEquals(setOf(ALBUMS, GENRES), settings.layout.hidden)
         assertEquals(listOf(MORE, MUSIC, ARTISTS, PLAYLISTS, SEARCH), barSections())
         editRow(ALBUMS).assertIsOff()
         assertTrue("dragging switches nothing", calls.isEmpty())
@@ -421,9 +451,9 @@ class MainNavigationUiTest {
         show()
         openFromMore(uiText(R.string.more_edit_sections))
         dragRow(editRow(MUSIC), rows = 3f)
-        assertEquals(listOf(ARTISTS, ALBUMS, PLAYLISTS, MUSIC, SEARCH, MORE), settings.layout.order)
-        assertEquals("a drag does not switch the row it started on", emptySet<Section>(), settings.layout.hidden)
-        assertEquals(listOf(ARTISTS, ALBUMS, PLAYLISTS, MUSIC, SEARCH, MORE), barSections())
+        assertEquals(listOf(ARTISTS, ALBUMS, GENRES, MUSIC, PLAYLISTS, SEARCH, MORE), settings.layout.order)
+        assertEquals("a drag does not switch the row it started on", setOf(GENRES), settings.layout.hidden)
+        assertEquals(listOf(ARTISTS, ALBUMS, MUSIC, PLAYLISTS, SEARCH, MORE), barSections())
     }
 
     @Test
@@ -431,9 +461,9 @@ class MainNavigationUiTest {
         show()
         openFromMore(uiText(R.string.more_edit_sections))
         customAction(editRow(MORE), uiText(R.string.action_move_up))
-        assertEquals(listOf(MUSIC, ARTISTS, ALBUMS, PLAYLISTS, MORE, SEARCH), settings.layout.order)
+        assertEquals(listOf(MUSIC, ARTISTS, ALBUMS, GENRES, PLAYLISTS, MORE, SEARCH), settings.layout.order)
         customAction(editRow(MUSIC), uiText(R.string.action_move_down))
-        assertEquals(listOf(ARTISTS, MUSIC, ALBUMS, PLAYLISTS, MORE, SEARCH), settings.layout.order)
+        assertEquals(listOf(ARTISTS, MUSIC, ALBUMS, GENRES, PLAYLISTS, MORE, SEARCH), settings.layout.order)
         // The first cannot go up, the last cannot go down.
         assertFalse(hasCustomAction(editRow(ARTISTS), uiText(R.string.action_move_up)))
         assertFalse(hasCustomAction(editRow(SEARCH), uiText(R.string.action_move_down)))
@@ -500,7 +530,7 @@ class MainNavigationUiTest {
 
     @Test
     fun anOrderWithMoreFirstIsTheBarsOrder() {
-        show(SectionSettings(SectionLayout.Default.moved(5, 0).moved(1, 4)))
+        show(SectionSettings(SectionLayout.Default.moved(6, 0).moved(1, 5)))
         assertEquals(listOf(MORE, ARTISTS, ALBUMS, PLAYLISTS, MUSIC, SEARCH), barSections())
         barItem(MUSIC).assertIsSelected()
     }

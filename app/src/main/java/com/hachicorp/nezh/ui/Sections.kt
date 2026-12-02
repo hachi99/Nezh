@@ -12,6 +12,7 @@ enum class Section(val key: String, @param:StringRes val label: Int, @param:Draw
     MUSIC("music", R.string.section_music, R.drawable.ic_music_note),
     ARTISTS("artists", R.string.section_artists, R.drawable.ic_person),
     ALBUMS("albums", R.string.section_albums, R.drawable.ic_album),
+    GENRES("genres", R.string.section_genres, R.drawable.ic_category),
     PLAYLISTS("playlists", R.string.section_playlists, R.drawable.ic_playlist),
     SEARCH("search", R.string.section_search, R.drawable.ic_search),
 
@@ -20,15 +21,18 @@ enum class Section(val key: String, @param:StringRes val label: Int, @param:Draw
 
     val canHide: Boolean get() = this != MORE
 
+    /** Hidden until the user shows it: new installs, and configurations saved before it existed. */
+    val hiddenByDefault: Boolean get() = this == GENRES
+
     companion object {
         fun ofKey(key: String): Section? = entries.firstOrNull { it.key == key }
     }
 }
 
 /**
- * The bar's configuration: the order of all six sections and which ones are hidden. Built only
+ * The bar's configuration: the order of all the sections and which ones are hidden. Built only
  * through [of], so [order] always holds every section exactly once and [MORE][Section.MORE] is
- * never hidden. Any number of the other five may be hidden, all of them included.
+ * never hidden. Any number of the others may be hidden, all of them included.
  */
 @ConsistentCopyVisibility
 data class SectionLayout private constructor(val order: List<Section>, val hidden: Set<Section>) {
@@ -63,15 +67,19 @@ data class SectionLayout private constructor(val order: List<Section>, val hidde
     }
 
     companion object {
-        val Default = SectionLayout(Section.entries, emptySet())
+        /** Every section in its default order; those [hidden by default][Section.hiddenByDefault] hidden. */
+        val Default = of(emptyList(), emptySet())
 
         /**
          * A valid layout from any [order] and [hidden]: repeated sections keep their first place,
-         * missing ones are added in their default order, and Más is never hidden.
+         * and Más is never hidden. Sections missing from [order] (a configuration saved before they
+         * existed) are added after the others, in their default order, with their default visibility.
          */
         fun of(order: List<Section>, hidden: Set<Section>): SectionLayout {
             val complete = (order + Section.entries).distinct()
-            return SectionLayout(complete, hidden.filterTo(LinkedHashSet()) { it.canHide })
+            val missing = Section.entries.filter { it !in order }
+            val allHidden = hidden + missing.filter { it.hiddenByDefault }
+            return SectionLayout(complete, allHidden.filterTo(LinkedHashSet()) { it.canHide })
         }
     }
 }

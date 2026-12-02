@@ -69,6 +69,7 @@ class LocalizationTest {
         for (tag in listOf("es", "es-MX", "es-ES", "es-AR", "es-US", "es-419")) {
             val context = contextFor(tag)
             assertEquals(tag, "Música", context.music())
+            assertEquals(tag, "Géneros", context.getString(R.string.section_genres))
             assertEquals(tag, "1 canción", context.resources.getQuantityString(R.plurals.library_track_count, 1, 1))
             assertEquals(tag, "3 canciones", context.resources.getQuantityString(R.plurals.library_track_count, 3, 3))
             // "many" in newer plural rules (Android 12+), "other" before: the same text either way.
@@ -81,6 +82,7 @@ class LocalizationTest {
         for (tag in listOf("en", "en-US", "en-GB", "en-AU")) {
             val context = contextFor(tag)
             assertEquals(tag, "Music", context.music())
+            assertEquals(tag, "Genres", context.getString(R.string.section_genres))
             assertEquals(tag, "1 song", context.resources.getQuantityString(R.plurals.library_track_count, 1, 1))
             assertEquals(tag, "3 songs", context.resources.getQuantityString(R.plurals.library_track_count, 3, 3))
         }
@@ -162,7 +164,7 @@ class LocalizationTest {
                 width = w
                 fontScale = scale
                 compose.waitForIdle()
-                for (label in listOf("Música", "Artistas", "Álbumes", "Playlists", "Buscar", "Más")) {
+                for (label in listOf("Música", "Artistas", "Álbumes", "Géneros", "Playlists", "Buscar", "Más")) {
                     val results = mutableListOf<TextLayoutResult>()
                     compose.onNode(hasText(label) and hasAnyAncestor(isTab), useUnmergedTree = true).fetchSemanticsNode()
                         .config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)

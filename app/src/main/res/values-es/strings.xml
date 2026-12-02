@@ -21,11 +21,13 @@
     <string name="section_music">Música</string>
     <string name="section_artists">Artistas</string>
     <string name="section_albums">Álbumes</string>
+    <string name="section_genres">Géneros</string>
     <string name="section_playlists">Playlists</string>
     <string name="section_search">Buscar</string>
     <string name="section_more">Más</string>
     <string name="placeholder_artists">Aquí podrás explorar tu música por artista. Esta sección aún no está disponible.</string>
     <string name="placeholder_albums">Aquí podrás explorar tu música por álbum. Esta sección aún no está disponible.</string>
+    <string name="placeholder_genres">Aquí podrás explorar tu música por género. Esta sección aún no está disponible.</string>
     <string name="placeholder_playlists">Aquí estarán tus playlists. Esta sección aún no está disponible.</string>
     <string name="placeholder_search">Aquí podrás buscar en tu biblioteca. Esta sección aún no está disponible.</string>
 
