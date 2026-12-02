@@ -25,10 +25,14 @@
     <string name="section_playlists">Playlists</string>
     <string name="section_search">Buscar</string>
     <string name="section_more">Más</string>
-    <string name="placeholder_artists">Aquí podrás explorar tu música por artista. Esta sección aún no está disponible.</string>
-    <string name="placeholder_albums">Aquí podrás explorar tu música por álbum. Esta sección aún no está disponible.</string>
-    <string name="placeholder_genres">Aquí podrás explorar tu música por género. Esta sección aún no está disponible.</string>
     <string name="placeholder_playlists">Aquí estarán tus playlists. Esta sección aún no está disponible.</string>
+
+    <!-- Artistas, Álbumes, Géneros -->
+    <string name="unknown_artist">Artista desconocido</string>
+    <string name="unknown_album">Álbum desconocido</string>
+    <string name="unknown_genre">Género desconocido</string>
+    <string name="collection_shuffle_all">Todo aleatorio</string>
+    <string name="collection_shuffle_all_description">Reproducir estas canciones en orden aleatorio</string>
 
     <!-- Buscar -->
     <string name="search_hint">Canciones, artistas, álbumes o archivos</string>
@@ -36,7 +40,6 @@
     <string name="search_prompt">Busca en tu biblioteca por título, artista, álbum o nombre de archivo.</string>
     <string name="search_no_results">Sin resultados para «%1$s».</string>
     <string name="search_play_matches">Reproducir coincidencias</string>
-    <string name="search_unknown_artist">Artista desconocido</string>
 
     <!-- Más -->
     <string name="more_hidden_sections">Secciones ocultas</string>
@@ -57,8 +60,6 @@
         <item quantity="other">%1$d canciones</item>
     </plurals>
 
-    <string name="library_sort_by_title">Nombre ↑</string>
-    <string name="library_sorted_by_title_description">Ordenada por nombre, de la A a la Z</string>
     <string name="library_shuffle_all">Aleatorio</string>
     <string name="library_shuffle_all_description">Reproducir toda la biblioteca en orden aleatorio</string>
     <string name="action_track_options">Opciones de «%1$s»</string>

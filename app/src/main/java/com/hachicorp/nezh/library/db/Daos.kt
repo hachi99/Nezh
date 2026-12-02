@@ -48,6 +48,11 @@ data class LibraryRow(
     val title: String?,
     val artist: String?,
     val album: String?,
+    val albumArtist: String?,
+    val genre: String?,
+    val year: Int?,
+    val trackNumber: Int?,
+    val discNumber: Int?,
     val durationMs: Long?,
     val artworkFile: String?,
     val folderId: String,
@@ -84,7 +89,8 @@ interface TrackDao {
      */
     @Query(
         """
-        SELECT t.id, t.displayName, t.title, t.artist, t.album, t.durationMs,
+        SELECT t.id, t.displayName, t.title, t.artist, t.album, t.albumArtist, t.genre, t.year,
+               t.trackNumber, t.discNumber, t.durationMs,
                a.fileName AS artworkFile, ft.folderId, ft.innerPath, ft.documentUri
         FROM folder_tracks ft
         JOIN folders f ON f.id = ft.folderId
@@ -153,8 +159,9 @@ interface TrackDao {
 
     @Query(
         """
-        UPDATE tracks SET title = :title, artist = :artist, album = :album, durationMs = :durationMs,
-            format = :format, metadataState = :state, metadataSizeBytes = :sizeBytes,
+        UPDATE tracks SET title = :title, artist = :artist, album = :album, albumArtist = :albumArtist,
+            genre = :genre, year = :year, trackNumber = :trackNumber, discNumber = :discNumber,
+            durationMs = :durationMs, format = :format, metadataState = :state, metadataSizeBytes = :sizeBytes,
             metadataLastModified = :lastModified, artworkHash = :artworkHash
         WHERE id = :id
         """
@@ -164,6 +171,11 @@ interface TrackDao {
         title: String?,
         artist: String?,
         album: String?,
+        albumArtist: String?,
+        genre: String?,
+        year: Int?,
+        trackNumber: Int?,
+        discNumber: Int?,
         durationMs: Long?,
         format: String?,
         state: Int,

@@ -11,14 +11,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Persistent library index. It stores what Nezh knows about the user's authorized folders and
  * tracks; it never stores audio and never grants access (SAF permissions remain the authority).
  * Since version 2 it also keeps the last playback session (queue, position, shuffle, repeat), so
- * it can be restored after the process dies or the phone restarts.
+ * it can be restored after the process dies or the phone restarts. Since version 3 tracks also
+ * keep their album artist, genre, year, and track and disc numbers.
  */
 @Database(
     entities = [
         FolderEntity::class, TrackEntity::class, FolderTrackEntity::class, ArtworkEntity::class,
         PlaybackSessionEntity::class, PlaybackQueueEntryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class NezhDatabase : RoomDatabase() {
@@ -36,7 +37,7 @@ abstract class NezhDatabase : RoomDatabase() {
             } else {
                 Room.databaseBuilder(context.applicationContext, NezhDatabase::class.java, name)
             }
-            return builder.addMigrations(MIGRATION_1_2).build()
+            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
         }
 
         /**
@@ -55,6 +56,24 @@ abstract class NezhDatabase : RoomDatabase() {
                         "`trackId` TEXT NOT NULL, `documentUri` TEXT NOT NULL, `shufflePosition` INTEGER, PRIMARY KEY(`queueIndex`))"
                 )
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_playback_queue_entries_entryId` ON `playback_queue_entries` (`entryId`)")
+            }
+        }
+
+        /**
+         * Version 3 adds the collection fields to `tracks` (null until read), and marks every track
+         * whose metadata was read for reading again: the next scan of its folder reads the new
+         * fields. Until then the track keeps everything it had (PENDING only changes the state), so
+         * the library and the playback session are untouched. Afterwards only changed files are
+         * read again, as before. Tracks that failed are retried by the usual full reconciliation.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tracks` ADD COLUMN `albumArtist` TEXT")
+                db.execSQL("ALTER TABLE `tracks` ADD COLUMN `genre` TEXT")
+                db.execSQL("ALTER TABLE `tracks` ADD COLUMN `year` INTEGER")
+                db.execSQL("ALTER TABLE `tracks` ADD COLUMN `trackNumber` INTEGER")
+                db.execSQL("ALTER TABLE `tracks` ADD COLUMN `discNumber` INTEGER")
+                db.execSQL("UPDATE `tracks` SET `metadataState` = ${MetadataState.PENDING} WHERE `metadataState` = ${MetadataState.READ}")
             }
         }
     }

@@ -70,6 +70,8 @@ data class PlayerActions(
     val onPlayTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     /** "Aleatorio": play the whole library in shuffle order. */
     val onShuffleAll: () -> Unit = {},
+    /** «Todo aleatorio» of a collection: play these tracks in shuffle order (Artistas, Álbumes, Géneros). */
+    val onShuffleTracks: (List<Track>) -> Unit = {},
     val onPlayNext: (Track) -> Unit = {},
     val onAddToQueue: (Track) -> Unit = {},
     val onRemoveFromQueue: (QueueSnapshot, Int) -> Unit = { _, _ -> },
@@ -148,11 +150,11 @@ fun PlayerScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 savedStates.SaveableStateProvider(destination.stateKey) {
                     when (val shown = destination) {
-                        is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches) {
+                        is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen) {
                             destination = Destination.FromMore(it)
                         }
                         is Destination.FromMore -> when (val page = shown.page) {
-                            is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches) {}
+                            is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen) {}
                             MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
                             MorePage.Folders -> FoldersTab(
                                 library = library,
@@ -207,6 +209,8 @@ private fun SectionContent(
     layout: SectionLayout,
     libraryListState: LazyListState,
     searchPlaysMatches: Boolean,
+    /** False while Now Playing covers the section: Back is then Now Playing's. */
+    backEnabled: Boolean,
     onOpenFromMore: (MorePage) -> Unit,
 ) {
     when (section) {
@@ -227,6 +231,17 @@ private fun SectionContent(
             playMatches = searchPlaysMatches,
             onPlayMatchesChange = actions.onPlayMatchesChange,
             onPlayTracks = actions.onPlayTracks,
+            onPlayNext = actions.onPlayNext,
+            onAddToQueue = actions.onAddToQueue,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Section.ARTISTS, Section.ALBUMS, Section.GENRES -> CollectionSection(
+            section = section,
+            library = library,
+            currentMediaId = playback.currentMediaId,
+            backEnabled = backEnabled,
+            onPlayTracks = actions.onPlayTracks,
+            onShuffleTracks = actions.onShuffleTracks,
             onPlayNext = actions.onPlayNext,
             onAddToQueue = actions.onAddToQueue,
             modifier = Modifier.fillMaxSize(),

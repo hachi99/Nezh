@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -105,19 +104,12 @@ private fun LibraryHeader(trackCount: Int) {
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.weight(1f),
         )
-        val sortDescription = stringResource(R.string.library_sorted_by_title_description)
-        Text(
-            text = stringResource(R.string.library_sort_by_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.semantics { contentDescription = sortDescription },
-        )
     }
 }
 
 /** Artist · album, or the folder the file is in when the tags have neither. */
 internal fun Track.subtitle(): String =
-    listOfNotNull(artist, album).joinToString(" · ").ifEmpty { relativePath.substringBeforeLast('/') }
+    listOfNotNull(performer, album).joinToString(" · ").ifEmpty { relativePath.substringBeforeLast('/') }
 
 @Composable
 internal fun SectionHeader(

@@ -39,13 +39,19 @@ class LibraryIndexTest {
 
     /** Counts metadata reads per document; files whose name contains "untagged" have no tags. */
     private val reads = ConcurrentHashMap<String, AtomicInteger>()
+    /** False: the reader of before version 3 (no collection fields). */
+    @Volatile private var readsCollectionFields = true
     private val reader = MetadataReader { uri ->
         val documentId = DocumentsContract.getDocumentId(uri)
         reads.getOrPut(documentId) { AtomicInteger() }.incrementAndGet()
         if ("broken" in documentId) return@MetadataReader null
         val name = documentId.substringAfterLast('/').substringBeforeLast('.')
         if ("untagged" in documentId) AudioMetadata(null, null, null, 1000, "audio/mpeg", null)
-        else AudioMetadata("Tag $name", "Artista", "Álbum", 180_000, "audio/mpeg", null)
+        else if (!readsCollectionFields) AudioMetadata("Tag $name", "Artista", "Álbum", 180_000, "audio/mpeg", null)
+        else AudioMetadata(
+            "Tag $name", "Artista", "Álbum", 180_000, "audio/mpeg", null,
+            albumArtist = "Artista del álbum", genre = "Rock; Pop", year = 1999, trackNumber = 3, discNumber = 1,
+        )
     }
 
     @After
@@ -187,6 +193,43 @@ class LibraryIndexTest {
         assertEquals(1, reads["lib/a.mp3"]!!.get()) // unchanged: not re-read
         assertEquals(2, reads["lib/b.mp3"]!!.get()) // size/date changed: re-read
         assertEquals(1, reads["lib/c.mp3"]!!.get()) // new
+    }
+
+    /**
+     * Tracks indexed before version 3, marked for reading again as MIGRATION_2_3 marks them: they
+     * keep what they had until the next scan reads them again with the new fields, once.
+     */
+    @Test
+    fun tracksIndexedBeforeVersion3AreReadAgainOnceAndKeepTheirMetadataMeanwhile() {
+        readsCollectionFields = false
+        setTree("lib/a.mp3|100|1\nlib/b.mp3|200|2")
+        val stack = newStack()
+        addAndScan(stack, "lib")
+        readsCollectionFields = true
+        withContextIo {
+            stack.db.openHelper.writableDatabase.execSQL(
+                "UPDATE tracks SET metadataState = ${com.hachicorp.nezh.library.db.MetadataState.PENDING} " +
+                    "WHERE metadataState = ${com.hachicorp.nezh.library.db.MetadataState.READ}"
+            )
+        }
+        val pending = withContextIo { stack.db.trackDao().getTrack(stack.library.state.value.tracks[0].id)!! }
+        assertEquals("kept while waiting to be read again", "Artista", pending.artist)
+        assertEquals("Tag a", pending.title)
+
+        val state = rescan(stack)
+        val a = state.tracks[0]
+        assertEquals(listOf("Tag a", "Tag b"), titles(state))
+        assertEquals("Artista", a.artist)
+        assertEquals("Artista del álbum", a.albumArtist)
+        assertEquals("Rock; Pop", a.genre)
+        assertEquals(1999, a.year)
+        assertEquals(3, a.trackNumber)
+        assertEquals(1, a.discNumber)
+        assertEquals(2, reads["lib/a.mp3"]!!.get())
+
+        rescan(stack)
+        assertEquals("not read again once updated", 2, reads["lib/a.mp3"]!!.get())
+        assertEquals(2, reads["lib/b.mp3"]!!.get())
     }
 
     @Test

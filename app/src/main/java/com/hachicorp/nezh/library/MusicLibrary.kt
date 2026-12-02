@@ -440,6 +440,11 @@ class MusicLibrary(
                 album = row.album,
                 durationMs = row.durationMs,
                 artworkUri = row.artworkFile?.let { Uri.fromFile(File(artworkDirectory, it)).toString() },
+                albumArtist = row.albumArtist,
+                genre = row.genre,
+                year = row.year,
+                trackNumber = row.trackNumber,
+                discNumber = row.discNumber,
             )
         }
         val sortStart = SystemClock.elapsedRealtime()

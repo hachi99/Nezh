@@ -138,7 +138,7 @@ internal fun SearchScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
                 val separator = MaterialTheme.colorScheme.outlineVariant
-                val unknownArtist = stringResource(R.string.search_unknown_artist)
+                val unknownArtist = stringResource(R.string.unknown_artist)
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     var first = 0 // position in shown.queue of the group's first song
                     shown.groups.forEachIndexed { g, group ->

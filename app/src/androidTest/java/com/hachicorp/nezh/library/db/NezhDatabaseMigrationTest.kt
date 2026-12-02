@@ -11,7 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Version 1 → 2 on a real database file: a version 1 database (built from the exact SQL Room
+ * Version 1 → 2 (then 3) on a real database file: a version 1 database (built from the exact SQL Room
  * exported for it, schemas/1.json) with data in its four tables opens as version 2 through
  * MIGRATION_1_2. Room validates the migrated schema against version 2; the data must be unchanged
  * and there must be no playback session yet.
@@ -90,10 +90,13 @@ class NezhDatabaseMigrationTest {
             )
             assertEquals(
                 listOf(
-                    listOf("p::Music/a.mp3", "p", "Music/a.mp3", "a.mp3", "audio/mpeg", 1234L, 99L, "Canción A", "Artista", "Álbum", 180000L, "audio/mpeg", 1L, 1234L, 99L, "abc"),
+                    listOf("p::Music/a.mp3", "p", "Music/a.mp3", "a.mp3", "audio/mpeg", 1234L, 99L, "Canción A", "Artista", "Álbum", 180000L, "audio/mpeg", 0L, 1234L, 99L, "abc"),
                     listOf("p::Music/b.flac", "p", "Music/b.flac", "b.flac", null, null, null, null, null, null, null, null, 0L, null, null, null),
                 ),
-                db.rows("SELECT * FROM tracks ORDER BY id"),
+                // Version 1's columns (version 3 adds others, and marks the read track for reading again: see below).
+                db.rows("SELECT id, authority, documentId, displayName, mimeType, sizeBytes, lastModified, title, artist, album, " +
+                    "durationMs, format, metadataState, metadataSizeBytes, " +
+                    "metadataLastModified, artworkHash FROM tracks ORDER BY id"),
             )
             assertEquals(
                 listOf(
@@ -109,7 +112,65 @@ class NezhDatabaseMigrationTest {
             // And the library DAOs read the migrated data as before.
             assertEquals("Canción A", db.trackDao().getTrack("p::Music/a.mp3")?.title)
             assertEquals(2, db.folderDao().getAll().size)
-            assertEquals(2L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(3L, db.rows("PRAGMA user_version").single().single())
+        } finally {
+            db.close()
+        }
+    }
+
+    /** schemas/2.json on top of version 1: the playback session tables and Room's identity for version 2. */
+    private val version2Additions = listOf(
+        "CREATE TABLE IF NOT EXISTS `playback_session` (`id` INTEGER NOT NULL, `formatVersion` INTEGER NOT NULL, `savedAt` INTEGER NOT NULL, `currentEntryId` TEXT, `positionMs` INTEGER NOT NULL, `wasPlaying` INTEGER NOT NULL, `shuffleEnabled` INTEGER NOT NULL, `repeatMode` INTEGER NOT NULL, `playNextBlock` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "CREATE TABLE IF NOT EXISTS `playback_queue_entries` (`queueIndex` INTEGER NOT NULL, `entryId` TEXT NOT NULL, `trackId` TEXT NOT NULL, `documentUri` TEXT NOT NULL, `shufflePosition` INTEGER, PRIMARY KEY(`queueIndex`))",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_playback_queue_entries_entryId` ON `playback_queue_entries` (`entryId`)",
+        "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '119e55b4797d6240d1684715d89a2621')",
+    )
+
+    private fun createVersion2WithData() {
+        createVersion1WithData()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            version2Additions.forEach(db::execSQL)
+            db.execSQL("INSERT INTO playback_session VALUES (0, 1, 5000, 'e2', 42000, 1, 1, 2, 'e2')")
+            db.execSQL("INSERT INTO playback_queue_entries VALUES (0, 'e1', 'p::Music/a.mp3', 'content://p/tree/Music/document/Music%2Fa.mp3', 1)")
+            db.execSQL("INSERT INTO playback_queue_entries VALUES (1, 'e2', 'p::Music/a.mp3', 'content://p/tree/Music/document/Music%2Fa.mp3', 0)")
+            db.version = 2
+        }
+    }
+
+    /**
+     * Version 2 → 3: the new collection columns are added empty, every track whose metadata was read
+     * is marked for reading again (keeping all it had meanwhile), and nothing else changes: folders,
+     * sources, covers and the saved playback session.
+     */
+    @Test
+    fun version3AddsTheCollectionFieldsAndMarksReadTracksForReadingAgain() {
+        createVersion2WithData()
+        val db = NezhDatabase.open(context, name)
+        try {
+            assertEquals(3L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(
+                listOf(
+                    // Was READ (1): PENDING (0) now, with its title, artist, album, cover... kept.
+                    listOf("p::Music/a.mp3", "p", "Music/a.mp3", "a.mp3", "audio/mpeg", 1234L, 99L, "Canción A", "Artista", "Álbum", 180000L, "audio/mpeg", 0L, 1234L, 99L, "abc", null, null, null, null, null),
+                    // Was PENDING: unchanged.
+                    listOf("p::Music/b.flac", "p", "Music/b.flac", "b.flac", null, null, null, null, null, null, null, null, 0L, null, null, null, null, null, null, null, null),
+                ),
+                db.rows("SELECT * FROM tracks ORDER BY id"),
+            )
+            assertEquals(2, db.rows("SELECT * FROM folder_tracks").size)
+            assertEquals(2, db.folderDao().getAll().size)
+            assertEquals(listOf(listOf("abc", "abc.jpg", 5000L, 512L, 512L, 777L)), db.rows("SELECT * FROM artwork"))
+            // The saved session is untouched.
+            val session = db.playbackSessionDao().session()!!
+            assertEquals("e2", session.currentEntryId)
+            assertEquals(42000L, session.positionMs)
+            assertEquals(listOf("e1", "e2"), db.playbackSessionDao().entries().map { it.entryId })
+            // The track is read again by the next scan of its folder.
+            assertEquals(listOf("p::Music/a.mp3", "p::Music/b.flac"), db.trackDao().metadataRequests("p::Music", fullReconcile = false).map { it.trackId }.sorted())
+            // And the library query reads the new columns.
+            val track = db.trackDao().getTrack("p::Music/a.mp3")!!
+            assertEquals(null, track.albumArtist)
+            assertEquals("Artista", track.artist)
         } finally {
             db.close()
         }

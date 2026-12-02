@@ -17,7 +17,7 @@ import java.util.Locale
 internal class SearchIndex(internal val keys: List<List<String>>)
 
 internal fun searchIndex(tracks: List<Track>): SearchIndex =
-    SearchIndex(tracks.map { t -> listOfNotNull(t.title, t.artist, t.album, t.fileTitle).map(::searchKey) })
+    SearchIndex(tracks.map { t -> listOfNotNull(t.title, t.performer, t.album, t.fileTitle).map(::searchKey) })
 
 /**
  * The positions (in library order) of the tracks matching [query]: each of its words is part of at
@@ -107,11 +107,11 @@ internal fun searchGroups(tracks: List<Track>, positions: List<Int>, locale: Loc
     val byArtist = LinkedHashMap<CollationKey?, MutableList<Track>>()
     for (position in positions) {
         val track = tracks[position]
-        val artist = track.artist?.takeIf { it.isNotBlank() }
+        val artist = track.performer?.takeIf { it.isNotBlank() }
         byArtist.getOrPut(artist?.let(collator::getCollationKey)) { ArrayList() } += track
     }
     val named = byArtist.entries.filter { it.key != null }.sortedBy { it.key }
-        .map { ArtistGroup(it.value.first().artist, it.value) }
+        .map { ArtistGroup(it.value.first().performer, it.value) }
     val unknown = byArtist[null]?.let { listOf(ArtistGroup(null, it)) }.orEmpty()
     return named + unknown
 }

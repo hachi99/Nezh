@@ -224,8 +224,8 @@ class SearchScreenUiTest {
         // "ro": Zafiro (Banda X), Abbey Road Medley and Come Together (The Beatles, album Abbey Road),
         // and Aurora sin nombre (no artist).
         field().performTextInput("ro")
-        waitForText(uiText(R.string.search_unknown_artist))
-        assertTrue(topOf(uiText(R.string.search_unknown_artist)) > topOf("Come Together"))
+        waitForText(uiText(R.string.unknown_artist))
+        assertTrue(topOf(uiText(R.string.unknown_artist)) > topOf("Come Together"))
         compose.onNodeWithText("Aurora sin nombre").performClick()
         assertEquals("last in the queue too", listOf(listOf("Zafiro", "Abbey Road Medley", "Come Together", "Aurora sin nombre") to 3), played)
     }

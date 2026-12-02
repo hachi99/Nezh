@@ -71,6 +71,14 @@ data class TrackEntity(
     val metadataLastModified: Long? = null,
     /** SHA-256 of the embedded picture's bytes, or null if the file has none. */
     val artworkHash: String? = null,
+    // Since version 3. Null = not tagged (or not read yet).
+    /** The album's performer; [artist] stays the track's own. */
+    val albumArtist: String? = null,
+    /** The whole genre field, never split. */
+    val genre: String? = null,
+    val year: Int? = null,
+    val trackNumber: Int? = null,
+    val discNumber: Int? = null,
 )
 
 object MetadataState {

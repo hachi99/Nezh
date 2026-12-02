@@ -236,6 +236,21 @@ Respect existing behavior for:
 
 There is currently no detection of duplicate songs by content or metadata. Duplicates inside the playback queue are allowed by design (see Queue management).
 
+#### Metadata fields
+
+- Read by `PlatformMetadataReader` (`MediaMetadataRetriever`) for every track: title, `artist`, `albumArtist`, album, `genre`, `year`, `trackNumber`, `discNumber`, duration, format and the embedded cover. Stored in `tracks` (Room v3) and carried by `Track`.
+- `artist` is the track's performer and `albumArtist` the album's; they are stored as tagged and never mixed. `Track.performer` (artist, else album artist) is what the UI shows and groups by artist; `Track.albumOwner` (album artist, else artist) owns the album.
+- `genre` is the whole field as tagged, never split (several values in it stay one genre).
+- `tagNumber` and `tagYear` (`TagValues.kt`) parse "3/12" and "2001-05-04". The totals are not kept. `METADATA_KEY_NUM_TRACKS` is the file's number of streams, never the album's tracks.
+- For MP3, `Id3Tag` (Nezh's own reader) also gives TPE2, TCON, TYER/TDRC, TRCK and TPOS when the platform's reading may be wrong or missing, with the same merge rule as the other fields. The platform does not read ID3v2.4's TDRC, so a missing year triggers it too.
+- Measured per format (`TagFormatMatrixTest`, fixtures from `tools/fixtures/make_tag_fixtures.py`, API 29 and 37 emulators, same results except where noted):
+  - MP3 ID3v2.3, MP3 ID3v2.4, FLAC and M4A: artist, album artist, album, genre, track and disc numbers are read. The year: MP3 v2.3 and M4A through YEAR, FLAC through DATE, MP3 v2.4 only through `Id3Tag`.
+  - M4A: Android reports the file's creation time as DATE (`19040101T000000.000Z` when unset); `tagYear` rejects it.
+  - FLAC with two GENRE comments: Android gives one value (measured: the last).
+  - ID3v1-style numeric genre "(17)": API 29 returns it as stored, API 37 as "Rock". When `Id3Tag` reads a Unicode-declared TCON, the stored text wins on both.
+  - WAV (RIFF INFO): Android reads no tags at all; WAV tracks have only their file name.
+  - Ogg Vorbis/Opus: not measured; no fixture can be made without an encoder (see `tools/README.md`).
+
 #### SAF permissions as the source of truth
 
 - Persisted SAF permissions are the only authority for reading a folder. Room rows describe what Nezh knows about folders and tracks; they never grant access.
@@ -249,9 +264,14 @@ There is currently no detection of duplicate songs by content or metadata. Dupli
 
 #### Room schema and migrations
 
-- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 2 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
+- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 3 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
   - Version 1: the library tables `folders`, `tracks`, `folder_tracks` and `artwork`.
   - Version 2 (`MIGRATION_1_2`) adds `playback_session` and `playback_queue_entries` and does not touch the library tables. `NezhDatabaseMigrationTest` checks it on a real version 1 file built from `schemas/1.json`; it does not need `room-testing`.
+  - Version 3 (`MIGRATION_2_3`, approved on 2026-12-02 for the collections milestone) adds `albumArtist`, `genre`, `year`, `trackNumber` and `discNumber` to `tracks`, all nullable, and marks every track whose metadata was read (`READ`) as `PENDING`.
+    - The next scan of each folder (every app start scans) reads those files again, once. Until then each track keeps everything it had: `PENDING` only changes the state, so the library and the playback session are untouched. Afterwards only changed files are read again, as before.
+    - Tracks that had failed are retried by the usual weekly full reconciliation.
+    - `NezhDatabaseMigrationTest` checks it on a real version 2 file (library and saved session); `LibraryIndexTest.tracksIndexedBeforeVersion3AreReadAgainOnceAndKeepTheirMetadataMeanwhile` checks the re-read.
+    - A file that cannot be read during that re-read loses its metadata, as any changed file that fails does (existing behavior, unchanged).
 - Every schema change requires prior approval (Section 3).
 - An approved schema change must:
   - increment the database version;
@@ -401,7 +421,8 @@ The project already includes:
 - Now Playing's segmented seek bar and the cover gestures (lyrics, track swipes, rewind / fast-forward), committed in `937d656` (details below).
 - The main navigation: a bottom bar with seven sections, including the Más screen, committed in `a87970b` (details below). The Géneros section was added after `044d3b1`; check `git status` / `git log` to see whether it has been committed.
 - Automatic English/Spanish localization (see "Language and localization"). It was implemented after `a87970b`; check `git status` / `git log` to see whether it has been committed.
-- Library search in the Buscar section, with its contextual queue and the persistent «Reproducir coincidencias» checkbox (see "Library search (Buscar)"). Implemented on 2026-12-02; check `git status` / `git log` to see whether it has been committed.
+- Library search in the Buscar section, with its contextual queue and the persistent «Reproducir coincidencias» checkbox (see "Library search (Buscar)"), committed in `def689b`.
+- Artistas, Álbumes and Géneros, with their pages (see "Artistas, Álbumes and Géneros"). Implemented on 2026-12-02; check `git status` / `git log` to see whether it has been committed.
 
 Do not implement these features again without first inspecting their current implementation.
 
@@ -525,13 +546,13 @@ The feature was implemented in five stages and integrated by the owner in a sing
   - Labels shrink down to 10 sp (scaled by the user's font size).
   - If they still do not fit, or an item would be narrower than 48 dp, the bar scrolls sideways.
   - The bar does not scroll by itself to show the selected section.
-- Artistas, Álbumes, Géneros and Playlists are placeholders (an icon and one line, no controls) until their own milestones. Buscar is the library search (see "Library search (Buscar)"). Browsing artists, albums and genres (grouping, Room queries, navigation between them) belongs to the future library-browsing milestone.
+- Playlists is a placeholder (an icon and one line, no controls) until its own milestone. Buscar is the library search (see "Library search (Buscar)"); Artistas, Álbumes and Géneros are described in "Artistas, Álbumes and Géneros".
 - The bar's new icons are Material Design icons (Apache 2.0), the source already acknowledged in the license notice. Each file names its icon.
 
 ### Library search (Buscar)
 
 - In memory, over `LibraryState.tracks`; no Room queries. Code: `ui/LibrarySearch.kt` (pure functions) and `ui/SearchScreen.kt`.
-- Fields: title, artist, album and file name without extension. Not genre, not folder paths.
+- Fields: title, artist (`Track.performer`), album and file name without extension. Not genre, not folder paths.
 - Matching (`searchKey`, `search`): case and Latin accents ignored ("ñ" folds to "n"); punctuation and signs are separators; other scripts are kept as they are. Every word of the query must be part of at least one field. `isLatin` replaces `Character.UnicodeScript` (API 24); `LibrarySearchTest` checks it against every letter.
 - The searchable text is built once per library version, and each query runs after a 200 ms pause, both off the main thread. Results of another library version are never shown nor played.
 - Results are grouped by artist (`searchGroups`):
@@ -550,6 +571,35 @@ The feature was implemented in five stages and integrated by the owner in a sing
 - Tests: `LibrarySearchTest` and `SearchGroupsTest` (JVM); `SearchScreenUiTest`, `SearchPlaybackTest` (real player: both modes, menus, shuffle, repeat, saved session), `SearchSettingsStoreTest`, `SearchKeyboardNowPlayingTest` and `SearchBenchmarkTest` (instrumented, API 29).
 - The owner tested it by hand on the Moto G7 Plus (Android 15) on 2026-12-02, with the keyboard fix: all correct. No automated tests were run on that device.
 
+### Artistas, Álbumes and Géneros
+
+- Derived in memory from `LibraryState.tracks` (`libraryCollections` in `ui/LibraryCollections.kt`, pure); no Room tables or queries of their own.
+  - Made off the main thread once per library version and shared by the three sections (`CollectionsCache` in `ui/CollectionScreens.kt`). While a newer version is grouped (a scan), the previous one stays shown; it holds tracks, never positions.
+  - Measured (`CollectionsBenchmarkTest`, API 29 emulator, median of 5): 1,000 tracks 38 ms, 10,000 tracks 196 ms, 50,000 tracks about 960 ms. Not measured on a phone.
+- Names are compared as in Buscar: the collator at secondary strength, so names differing only in case are one entry, shown with the spelling of its first song in library order. Names are never split or rewritten.
+- Albums: identified by album name plus `Track.albumOwner`. Homonymous albums of different artists are separate. Songs without an album are «Álbum desconocido» / «Unknown album» of their artist. An album's year is the most common year of its songs (a tie: the earliest).
+- Artists: the songs' performers (`Track.performer`). An album artist alone (e.g. "Various Artists") is not an artist; its albums are reached through their songs' performers. Songs without an artist are «Artista desconocido» / «Unknown artist».
+- Genres: the whole genre field; songs without one are «Género desconocido» / «Unknown genre».
+- Every list is alphabetical (`TitleOrder.sortByName`, the same rules as Música), unknown entries last in "#".
+- Screens (`ui/CollectionScreens.kt`):
+  - Artistas: names only (no covers or icons), letter headers, the same alphabet index as Música.
+  - Artist page: only their albums, oldest first, without a year last, the same year alphabetically.
+  - Álbumes: a row per album shaped like `SongRow` (cover, name, artist · year · N songs), alphabetical, with the alphabet index.
+  - Album page: its songs alphabetically by title (never by track or disc number), grouped by artist with headers when several artists perform in it; `SongRow` and its menus.
+    - Opened from Álbumes: all its songs. Opened from an artist's page (also through Géneros): only that artist's songs.
+  - Géneros: names only, as Artistas. Genre page: its artists, as Artistas; an artist opens the same artist page (the whole discography).
+  - Géneros stays hidden by default (`Section.hiddenByDefault`).
+- Navigation: each section keeps a stack of `CollectionPage`s (`rememberSaveable`, inside the section's saved state), so switching sections keeps the page.
+  - Back pops one page. It is disabled while Now Playing is open, so Back closes Now Playing first.
+  - A page whose entry left the library (a rescan) goes back by itself.
+  - No navigation library; Más and the sections bar are unchanged.
+- «Todo aleatorio» / «Shuffle all»: Música's «Aleatorio» row (`ShuffleAllRow`, with its own label) first in the artist, genre and album pages only. The whole Artistas, Álbumes and Géneros lists do not have it (owner decision, 2026-12-02). It plays through `PlayerConnection.shuffleAll` (`PlayerActions.onShuffleTracks`), so the first song is random and shuffle is on, as in Música.
+  - Artist page: all the artist's songs, from all their albums (`Artist.tracks()`); the page still shows only albums.
+  - Genre page: all the genre's songs, whoever performs them (`Genre.tracks`).
+  - Album page: the songs shown (with the artist filter when opened from an artist).
+- Playback: tapping a song of an album page replaces the queue through `PlayerConnection.playTracks` (`PlayerActions.onPlayTracks`) with the songs shown, in that order, from the song tapped. Shuffle, Repeat, Play Next, Add to Queue and the persistent session keep their rules. There are no multi-track queue commands. Navigating alone never touches the queue.
+- Tests: `LibraryCollectionsTest`, `TagValuesTest` and `TitleOrderTest` (JVM); `CollectionScreensUiTest` and `CollectionPlaybackTest` (API 29, the latter with the real player); `MetadataReaderTest`, `TagFormatMatrixTest`, `NezhDatabaseMigrationTest` and `LibraryIndexTest` (API 29 and 37); `CollectionsBenchmarkTest`.
+
 ### Current development priorities
 
 The product owner determines the order of work. The known roadmap includes:
@@ -559,7 +609,7 @@ The product owner determines the order of work. The known roadmap includes:
 3. Playback screen visual improvements (the segmented seek bar and the cover gestures are implemented; see above).
 4. Persistent playback session (implemented; see "Playback session persistence" in Section 7). Media3 playback resumption for system and Bluetooth controls (`onPlaybackResumption`, a media button receiver) is not part of it and is not implemented.
 5. Library search (implemented; see "Library search (Buscar)").
-6. Artist, album and genre browsing. The Artistas, Álbumes and Géneros sections exist as placeholders.
+6. Artist, album and genre browsing (implemented; see "Artistas, Álbumes and Géneros").
 7. Playlist improvements and iTunes XML synchronization.
 8. GitHub Releases-based application updates.
 9. Automatic Spanish/English localization (implemented; see "Language and localization").
@@ -640,7 +690,7 @@ Do not ask the project owner to perform tests that can reasonably be performed t
 
 ### Test fixtures and tools
 
-- Audio test fixtures in `app/src/androidTest/assets/` are generated by the scripts in `tools/fixtures/` (Python standard library only, deterministic). Regenerate them with those scripts; do not edit fixture files by hand.
+- Audio test fixtures in `app/src/androidTest/assets/` are generated by the scripts in `tools/fixtures/` (Python standard library only, deterministic). Regenerate them with those scripts; do not edit fixture files by hand. `make_tag_fixtures.py` makes `assets/tags/` (the collection fields per format).
 - Some fixtures are produced differently, as documented in `tools/README.md`: some are encoded on the device at test time, and the compressed ALAC files were encoded outside the project. Do not replace them without approval.
 - `tools/README.md` documents the format compatibility matrix and library-scan benchmarks, including the `adb logcat` tags used to read their results.
 - `tools/library-bench/generate_library.sh` creates files on the device. Use it only on an emulator, as its documentation states.

@@ -84,13 +84,20 @@ class MainNavigationUiTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val labels = mapOf(MUSIC to uiText(R.string.section_music), ARTISTS to uiText(R.string.section_artists), ALBUMS to uiText(R.string.section_albums), GENRES to uiText(R.string.section_genres), PLAYLISTS to uiText(R.string.section_playlists), SEARCH to uiText(R.string.section_search), MORE to uiText(R.string.section_more))
+    /** Text that shows which section is open. The test library has no tags: each collection shows its unknown entry. */
     private val placeholders = mapOf(
-        ARTISTS to uiText(R.string.placeholder_artists),
-        ALBUMS to uiText(R.string.placeholder_albums),
-        GENRES to uiText(R.string.placeholder_genres),
+        ARTISTS to uiText(R.string.unknown_artist),
+        ALBUMS to uiText(R.string.unknown_album),
+        GENRES to uiText(R.string.unknown_genre),
         PLAYLISTS to uiText(R.string.placeholder_playlists),
         SEARCH to uiText(R.string.search_prompt), // Buscar shows its prompt until something is typed
     )
+
+    /** Collections are grouped off the main thread: wait for the text, then check it is displayed. */
+    private fun assertShown(text: String) {
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(text).assertIsDisplayed()
+    }
 
     private val folder = LibraryFolder(key = FolderKey("t", "f"), uri = Uri.parse("content://t/tree/f"), name = "Mi música", status = FolderStatus.READY, trackCount = 80)
     private val lockedFolder = LibraryFolder(key = FolderKey("t", "g"), uri = Uri.parse("content://t/tree/g"), name = "Antigua", status = FolderStatus.NO_PERMISSION)
@@ -182,7 +189,7 @@ class MainNavigationUiTest {
             open(section)
             barItem(section).assertIsSelected()
             assertTitle(labels.getValue(section))
-            placeholders[section]?.let { compose.onNodeWithText(it).assertIsDisplayed() }
+            placeholders[section]?.let(::assertShown)
             val mini = miniPlayer().assertIsDisplayed().getUnclippedBoundsInRoot()
             val bar = barItem(section).getUnclippedBoundsInRoot()
             assertTrue("$section: the mini player ends where the bar begins", mini.bottom <= bar.top + 1.dp && mini.bottom >= bar.top - 16.dp)
@@ -331,7 +338,7 @@ class MainNavigationUiTest {
         val start = SectionSettings(SectionLayout.Default.withVisible(ALBUMS, false))
         show(start)
         openFromMore(uiText(R.string.section_albums))
-        compose.onNodeWithText(placeholders.getValue(ALBUMS)).assertIsDisplayed()
+        assertShown(placeholders.getValue(ALBUMS))
         assertTitle(uiText(R.string.section_albums))
         barItem(MORE).assertIsSelected()
         compose.onAllNodes(hasText(uiText(R.string.section_albums)) and isTab).assertCountEquals(0)
@@ -360,7 +367,7 @@ class MainNavigationUiTest {
         open(MORE)
         compose.onNodeWithText(uiText(R.string.more_hidden_sections)).assertIsDisplayed()
         compose.onNode(hasText(labels.getValue(GENRES)) and isTab.not()).performClick()
-        compose.onNodeWithText(placeholders.getValue(GENRES)).assertIsDisplayed()
+        assertShown(placeholders.getValue(GENRES))
         assertTitle(labels.getValue(GENRES))
         barItem(MORE).assertIsSelected()
         compose.onAllNodes(hasText(labels.getValue(GENRES)) and isTab).assertCountEquals(0)

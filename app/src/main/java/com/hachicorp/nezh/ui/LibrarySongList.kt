@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 /** Height of a song row; the cover fills it, edge to edge. */
 internal val SongRowHeight = 56.dp
 /** Width kept free on the right of every row for the alphabet index. */
-private val IndexWidth = 24.dp
+internal val IndexWidth = 24.dp
 /** The index, in list order: A–Z, then # (digits, symbols, other scripts). */
 internal val IndexLabels: List<String> = ('A'..'Z').map { it.toString() } + TrackSection.OTHER
 
@@ -161,8 +161,12 @@ internal fun LibrarySongList(
  * square instead of a cover, the label in the accent color, no subtitle and no options menu.
  */
 @Composable
-private fun ShuffleAllRow(separator: Color, onClick: () -> Unit) {
-    val actionLabel = stringResource(R.string.library_shuffle_all_description)
+internal fun ShuffleAllRow(
+    separator: Color,
+    onClick: () -> Unit,
+    label: String = stringResource(R.string.library_shuffle_all),
+    actionLabel: String = stringResource(R.string.library_shuffle_all_description),
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -187,7 +191,7 @@ private fun ShuffleAllRow(separator: Color, onClick: () -> Unit) {
             )
         }
         Text(
-            text = stringResource(R.string.library_shuffle_all),
+            text = label,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
@@ -325,7 +329,7 @@ internal fun SongRow(
  * also a button for accessibility services.
  */
 @Composable
-private fun AlphabetIndex(
+internal fun AlphabetIndex(
     available: Set<String>,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,

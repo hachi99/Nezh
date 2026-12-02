@@ -119,6 +119,9 @@ class MainActivity : ComponentActivity() {
                     onPlayTracks = { tracks, index ->
                         lifecycleScope.launch { playerConnection.playTracks(tracks, index) }
                     },
+                    onShuffleTracks = { tracks ->
+                        lifecycleScope.launch { playerConnection.shuffleAll(tracks) }
+                    },
                     onShuffleAll = {
                         // The whole library (every folder), not only the rows on screen.
                         val tracks = libraryState.tracks

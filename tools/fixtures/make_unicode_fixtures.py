@@ -188,13 +188,13 @@ def ilst_item(kind, data, data_type):
     return box(kind, box(b"data", struct.pack(">II", data_type, 0), data))
 
 
-def m4a(case, lyrics=None):
+def m4a(case, lyrics=None, extra_items=()):
     _, title, artist, album, cover = case
     n = SECONDS * RATE // FRAME
     duration = n * FRAME
     items = [ilst_item(b"\xa9nam", title.encode("utf-8"), 1),
              ilst_item(b"\xa9ART", artist.encode("utf-8"), 1),
-             ilst_item(b"\xa9alb", album.encode("utf-8"), 1)]
+             ilst_item(b"\xa9alb", album.encode("utf-8"), 1)] + list(extra_items)
     if cover:
         items.append(ilst_item(b"covr", COVER, 14))  # 14 = PNG
     if lyrics:

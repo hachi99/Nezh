@@ -46,13 +46,27 @@ data class Track(
     val fileTitle: String = title,
     /** Title tag, when the file has one and it was read. */
     val tagTitle: String? = null,
+    /** The track's performer, as tagged. */
     val artist: String? = null,
     val album: String? = null,
     val durationMs: Long? = null,
     /** file:// URI of the cached cover, when one is stored. */
     val artworkUri: String? = null,
+    /** The album's performer, as tagged. */
+    val albumArtist: String? = null,
+    /** The whole genre field, never split. */
+    val genre: String? = null,
+    val year: Int? = null,
+    val trackNumber: Int? = null,
+    val discNumber: Int? = null,
 ) {
     val uri: Uri get() = documentUri.toUri()
+
+    /** Who performs this track, as shown and grouped: its artist, else its album's artist. */
+    val performer: String? get() = artist ?: albumArtist
+
+    /** Whose album this track is in: its album artist, else its own artist. */
+    val albumOwner: String? get() = albumArtist ?: artist
 }
 
 enum class FolderStatus {

@@ -27,6 +27,7 @@ data class TrackSection(
  * - Leading punctuation and spaces are skipped for sorting and grouping ("¿Qué?" goes under Q).
  * - Ties (same title ignoring case) are broken by the exact title, then the relative path, then the
  *   track id, so the order is total and deterministic. Metadata is never modified.
+ * The same rules order artists, albums and genres by name ([sortByName]).
  */
 object TitleOrder {
 
@@ -39,10 +40,25 @@ object TitleOrder {
     }
 
     /** Sorts [tracks] (ids are unique) and returns them with their sections. */
-    fun sort(tracks: List<Track>, locale: Locale = Locale.getDefault()): Pair<List<Track>, List<TrackSection>> {
+    fun sort(tracks: List<Track>, locale: Locale = Locale.getDefault()): Pair<List<Track>, List<TrackSection>> =
+        sortByName(tracks, locale, name = { it.title }, tieBreak = compareBy<Track>({ it.relativePath }, { it.id }))
+
+    /**
+     * Sorts [items] by [name] in library order (the rules above, for any name: an artist, an album,
+     * a genre) and returns them with their sections. Ties (same name ignoring case) are broken by
+     * the exact name, then [tieBreak]; items still tied keep their order.
+     */
+    fun <T> sortByName(
+        items: List<T>,
+        locale: Locale = Locale.getDefault(),
+        name: (T) -> String,
+        tieBreak: Comparator<T>? = null,
+    ): Pair<List<T>, List<TrackSection>> {
         val collator = Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
-        val keys = tracks.map { SortKey(it, collator) }.sortedWith(SortKey.ORDER)
-        val sorted = keys.map { it.track }
+        var order = compareBy<SortKey<T>> { it.rank }.thenBy { it.key }.thenBy { it.name }
+        if (tieBreak != null) order = order.thenComparing { a, b -> tieBreak.compare(a.item, b.item) }
+        val keys = items.map { SortKey(it, name(it), collator) }.sortedWith(order)
+        val sorted = keys.map { it.item }
         val sections = ArrayList<TrackSection>()
         var start = 0
         while (start < keys.size) {
@@ -57,17 +73,9 @@ object TitleOrder {
 
     private fun sortTitle(title: String): String = title.trimStart { !it.isLetterOrDigit() }
 
-    private class SortKey(val track: Track, collator: Collator) {
-        val section = sectionOf(track.title)
+    private class SortKey<T>(val item: T, val name: String, collator: Collator) {
+        val section = sectionOf(name)
         val rank = if (section == TrackSection.OTHER) 26 else section[0] - 'A'
-        val key: CollationKey = collator.getCollationKey(sortTitle(track.title))
-
-        companion object {
-            val ORDER: Comparator<SortKey> = compareBy<SortKey> { it.rank }
-                .thenBy { it.key }
-                .thenBy { it.track.title }
-                .thenBy { it.track.relativePath }
-                .thenBy { it.track.id }
-        }
+        val key: CollationKey = collator.getCollationKey(sortTitle(name))
     }
 }
