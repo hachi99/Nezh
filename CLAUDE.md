@@ -401,6 +401,7 @@ The project already includes:
 - Now Playing's segmented seek bar and the cover gestures (lyrics, track swipes, rewind / fast-forward), committed in `937d656` (details below).
 - The main navigation: a bottom bar with seven sections, including the Más screen, committed in `a87970b` (details below). The Géneros section was added after `044d3b1`; check `git status` / `git log` to see whether it has been committed.
 - Automatic English/Spanish localization (see "Language and localization"). It was implemented after `a87970b`; check `git status` / `git log` to see whether it has been committed.
+- Library search in the Buscar section, with its contextual queue and the persistent «Reproducir coincidencias» checkbox (see "Library search (Buscar)"). Implemented on 2026-12-02; check `git status` / `git log` to see whether it has been committed.
 
 Do not implement these features again without first inspecting their current implementation.
 
@@ -519,12 +520,35 @@ The feature was implemented in five stages and integrated by the owner in a sing
 - Pages opened from Más keep Más selected in the bar, and Back returns to Más. A hidden section opened from Más is shown normally but stays hidden.
 - Editar secciones: a switch per normal section; Más shows "Siempre visible". A long press and drag reorders a row, reusing the queue's drag math. "Subir" / "Bajar" are offered to accessibility services.
 - The mini player is unchanged and sits right above the bar in every section. Changing section never touches playback, the queue, shuffle, repeat or the play-next block (`MainNavigationPlayerTest`).
+- Now Playing opens over the section, which stays composed under it. Opening it (`openNowPlaying` in `PlayerScreen`) clears the focus of what it covers, so a focused field cannot keep or bring back its keyboard over Now Playing, for example after unlocking the phone (`SearchKeyboardNowPlayingTest`). Only that transition clears focus; the keyboard is not hidden anywhere else.
 - The bar keeps every label whole:
   - Labels shrink down to 10 sp (scaled by the user's font size).
   - If they still do not fit, or an item would be narrower than 48 dp, the bar scrolls sideways.
   - The bar does not scroll by itself to show the selected section.
-- Artistas, Álbumes, Géneros, Playlists and Buscar are placeholders (an icon and one line, no controls) until their own milestones. Browsing artists, albums and genres (grouping, Room queries, navigation between them) belongs to the future library-browsing milestone.
+- Artistas, Álbumes, Géneros and Playlists are placeholders (an icon and one line, no controls) until their own milestones. Buscar is the library search (see "Library search (Buscar)"). Browsing artists, albums and genres (grouping, Room queries, navigation between them) belongs to the future library-browsing milestone.
 - The bar's new icons are Material Design icons (Apache 2.0), the source already acknowledged in the license notice. Each file names its icon.
+
+### Library search (Buscar)
+
+- In memory, over `LibraryState.tracks`; no Room queries. Code: `ui/LibrarySearch.kt` (pure functions) and `ui/SearchScreen.kt`.
+- Fields: title, artist, album and file name without extension. Not genre, not folder paths.
+- Matching (`searchKey`, `search`): case and Latin accents ignored ("ñ" folds to "n"); punctuation and signs are separators; other scripts are kept as they are. Every word of the query must be part of at least one field. `isLatin` replaces `Character.UnicodeScript` (API 24); `LibrarySearchTest` checks it against every letter.
+- The searchable text is built once per library version, and each query runs after a 200 ms pause, both off the main thread. Results of another library version are never shown nor played.
+- Results are grouped by artist (`searchGroups`):
+  - artists alphabetically (collator at secondary strength; artists equal at that strength are one group, headed by the spelling of its first song);
+  - songs alphabetically within each artist (library order, `TitleOrder`);
+  - songs without an artist (none or blank) last, under «Artista desconocido» / «Unknown artist»;
+  - compact sticky headers (`LetterHeader`), the same `SongRow` and menus as Música; the count is of songs, not artists.
+- Tapping a song replaces the queue through `PlayerConnection.playTracks` (`PlayerActions.onPlayTracks`), and the song plays first:
+  - «Reproducir coincidencias» checked: every match, in the order shown, starting at that song;
+  - unchecked: that song alone.
+  - It is an ordinary queue: no second queue and no new service command. Shuffle, Repeat, "Reproducir a continuación", "Agregar a la cola" and the persistent session keep their own rules (owner decision, 2026-12-02): with Repeat All it wraps to the first match; with shuffle the song tapped plays first and the other matches follow at random, as in Música.
+- «Reproducir coincidencias» is a checkbox under the field, above the results; it is not shown when the library is empty.
+  - On by default on new installs.
+  - Stored by `SearchSettingsStore` (SharedPreferences file `search`, key `play_matches`), as `SectionStore` stores the sections: read once on a background thread; `MainActivity` waits for it with the sections. It lives in `NezhApplication`, so it survives section changes, Activity recreation and app restarts.
+- The query is kept while another section is shown (`rememberSaveable` in the section's saved state).
+- Tests: `LibrarySearchTest` and `SearchGroupsTest` (JVM); `SearchScreenUiTest`, `SearchPlaybackTest` (real player: both modes, menus, shuffle, repeat, saved session), `SearchSettingsStoreTest`, `SearchKeyboardNowPlayingTest` and `SearchBenchmarkTest` (instrumented, API 29).
+- The owner tested it by hand on the Moto G7 Plus (Android 15) on 2026-12-02, with the keyboard fix: all correct. No automated tests were run on that device.
 
 ### Current development priorities
 
@@ -534,7 +558,7 @@ The product owner determines the order of work. The known roadmap includes:
 2. Library-wide shuffle and advanced in-session queue management (implemented; see above).
 3. Playback screen visual improvements (the segmented seek bar and the cover gestures are implemented; see above).
 4. Persistent playback session (implemented; see "Playback session persistence" in Section 7). Media3 playback resumption for system and Bluetooth controls (`onPlaybackResumption`, a media button receiver) is not part of it and is not implemented.
-5. Library search. The Buscar section exists as a placeholder.
+5. Library search (implemented; see "Library search (Buscar)").
 6. Artist, album and genre browsing. The Artistas, Álbumes and Géneros sections exist as placeholders.
 7. Playlist improvements and iTunes XML synchronization.
 8. GitHub Releases-based application updates.

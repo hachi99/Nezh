@@ -89,7 +89,7 @@ class MainNavigationUiTest {
         ALBUMS to uiText(R.string.placeholder_albums),
         GENRES to uiText(R.string.placeholder_genres),
         PLAYLISTS to uiText(R.string.placeholder_playlists),
-        SEARCH to uiText(R.string.placeholder_search),
+        SEARCH to uiText(R.string.search_prompt), // Buscar shows its prompt until something is typed
     )
 
     private val folder = LibraryFolder(key = FolderKey("t", "f"), uri = Uri.parse("content://t/tree/f"), name = "Mi música", status = FolderStatus.READY, trackCount = 80)

@@ -348,8 +348,7 @@ internal fun SectionPlaceholder(section: Section, modifier: Modifier = Modifier)
         Section.ALBUMS -> R.string.placeholder_albums
         Section.GENRES -> R.string.placeholder_genres
         Section.PLAYLISTS -> R.string.placeholder_playlists
-        Section.SEARCH -> R.string.placeholder_search
-        Section.MUSIC, Section.MORE -> return
+        Section.MUSIC, Section.SEARCH, Section.MORE -> return
     }
     Column(
         modifier = modifier.fillMaxSize().padding(32.dp),

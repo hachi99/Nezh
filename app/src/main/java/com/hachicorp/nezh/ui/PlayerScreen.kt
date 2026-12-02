@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -65,6 +66,8 @@ data class PlayerActions(
     val onCycleRepeat: () -> Unit = {},
     val onQueueItemClick: (Int) -> Unit = {},
     val onTrackClick: (Int) -> Unit = {},
+    /** Replace the queue with these tracks and play from the one at the index (Buscar's results). */
+    val onPlayTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     /** "Aleatorio": play the whole library in shuffle order. */
     val onShuffleAll: () -> Unit = {},
     val onPlayNext: (Track) -> Unit = {},
@@ -81,6 +84,8 @@ data class PlayerActions(
     val onSectionsChange: (SectionLayout) -> Unit = {},
     /** The section the user is in now, to open it again on the next start. */
     val onSectionVisited: (Section) -> Unit = {},
+    /** Buscar's «Reproducir coincidencias» was checked or unchecked. */
+    val onPlayMatchesChange: (Boolean) -> Unit = {},
 )
 
 /**
@@ -100,6 +105,7 @@ fun PlayerScreen(
     modifier: Modifier = Modifier,
     nowPlayingSupport: NowPlayingSupport = NowPlayingSupport(),
     sections: SectionSettings = SectionSettings(),
+    searchPlaysMatches: Boolean = true,
 ) {
     val layout = sections.layout
     var destination by rememberSaveable {
@@ -112,6 +118,14 @@ fun PlayerScreen(
     val onSectionVisited by rememberUpdatedState(actions.onSectionVisited)
     LaunchedEffect(destination) { onSectionVisited(destination.visited) }
     val backToMore = { destination = Destination.InBar(Section.MORE) }
+    // Now Playing covers the section, which stays composed under it: nothing there may keep the
+    // focus. A focused field (Buscar's) would keep its keyboard over Now Playing, and bring it back
+    // whenever the window gets its focus again (e.g. after unlocking the phone).
+    val focusManager = LocalFocusManager.current
+    val openNowPlaying = {
+        focusManager.clearFocus()
+        nowPlayingOpen = true
+    }
     BackHandler(enabled = nowPlayingOpen) { nowPlayingOpen = false }
     BackHandler(enabled = !nowPlayingOpen && destination is Destination.FromMore, onBack = backToMore)
     // Keeps each section's own state (scroll position...) while another one is shown.
@@ -125,7 +139,7 @@ fun PlayerScreen(
                 TitleBar(
                     title = stringResource(destination.title()),
                     onBack = if (destination is Destination.FromMore) backToMore else null,
-                    onOpenNowPlaying = if (hasQueue) ({ nowPlayingOpen = true }) else null,
+                    onOpenNowPlaying = if (hasQueue) openNowPlaying else null,
                 )
             }
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -134,11 +148,11 @@ fun PlayerScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 savedStates.SaveableStateProvider(destination.stateKey) {
                     when (val shown = destination) {
-                        is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState) {
+                        is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches) {
                             destination = Destination.FromMore(it)
                         }
                         is Destination.FromMore -> when (val page = shown.page) {
-                            is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState) {}
+                            is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches) {}
                             MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
                             MorePage.Folders -> FoldersTab(
                                 library = library,
@@ -152,7 +166,7 @@ fun PlayerScreen(
                     }
                 }
             }
-            if (hasQueue) MiniPlayerBar(playback, actions, onOpen = { nowPlayingOpen = true })
+            if (hasQueue) MiniPlayerBar(playback, actions, onOpen = openNowPlaying)
             // Más, selected from one of its pages, goes back to Más itself.
             SectionBar(sections = layout.bar, selected = destination.barSection, onSelect = { destination = Destination.InBar(it) })
         }
@@ -192,6 +206,7 @@ private fun SectionContent(
     actions: PlayerActions,
     layout: SectionLayout,
     libraryListState: LazyListState,
+    searchPlaysMatches: Boolean,
     onOpenFromMore: (MorePage) -> Unit,
 ) {
     when (section) {
@@ -205,6 +220,16 @@ private fun SectionContent(
             onAddFolder = actions.onAddFolder,
             modifier = Modifier.fillMaxSize(),
             listState = libraryListState,
+        )
+        Section.SEARCH -> SearchScreen(
+            library = library,
+            currentMediaId = playback.currentMediaId,
+            playMatches = searchPlaysMatches,
+            onPlayMatchesChange = actions.onPlayMatchesChange,
+            onPlayTracks = actions.onPlayTracks,
+            onPlayNext = actions.onPlayNext,
+            onAddToQueue = actions.onAddToQueue,
+            modifier = Modifier.fillMaxSize(),
         )
         Section.MORE -> MoreScreen(layout = layout, onOpen = onOpenFromMore, modifier = Modifier.fillMaxSize())
         else -> SectionPlaceholder(section)

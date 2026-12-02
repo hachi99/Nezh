@@ -29,7 +29,14 @@
     <string name="placeholder_albums">Aquí podrás explorar tu música por álbum. Esta sección aún no está disponible.</string>
     <string name="placeholder_genres">Aquí podrás explorar tu música por género. Esta sección aún no está disponible.</string>
     <string name="placeholder_playlists">Aquí estarán tus playlists. Esta sección aún no está disponible.</string>
-    <string name="placeholder_search">Aquí podrás buscar en tu biblioteca. Esta sección aún no está disponible.</string>
+
+    <!-- Buscar -->
+    <string name="search_hint">Canciones, artistas, álbumes o archivos</string>
+    <string name="search_clear">Borrar búsqueda</string>
+    <string name="search_prompt">Busca en tu biblioteca por título, artista, álbum o nombre de archivo.</string>
+    <string name="search_no_results">Sin resultados para «%1$s».</string>
+    <string name="search_play_matches">Reproducir coincidencias</string>
+    <string name="search_unknown_artist">Artista desconocido</string>
 
     <!-- Más -->
     <string name="more_hidden_sections">Secciones ocultas</string>

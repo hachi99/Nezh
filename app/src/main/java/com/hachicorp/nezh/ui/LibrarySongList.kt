@@ -197,9 +197,9 @@ private fun ShuffleAllRow(separator: Color, onClick: () -> Unit) {
     }
 }
 
-/** A compact letter bar, as its own row (it sticks to the top while its group scrolls). */
+/** A compact group bar (a letter in Música, an artist in Buscar), as its own row (it sticks to the top while its group scrolls). */
 @Composable
-private fun LetterHeader(label: String) {
+internal fun LetterHeader(label: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -213,6 +213,8 @@ private fun LetterHeader(label: String) {
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -224,7 +226,7 @@ private fun LetterHeader(label: String) {
  * a play glyph and the title in the accent color (and announced as playing).
  */
 @Composable
-private fun SongRow(
+internal fun SongRow(
     track: Track,
     isCurrent: Boolean,
     separator: Color,

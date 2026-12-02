@@ -30,7 +30,14 @@
     <string name="placeholder_albums">Here you will be able to browse your music by album. This section is not available yet.</string>
     <string name="placeholder_genres">Here you will be able to browse your music by genre. This section is not available yet.</string>
     <string name="placeholder_playlists">Your playlists will be here. This section is not available yet.</string>
-    <string name="placeholder_search">Here you will be able to search your library. This section is not available yet.</string>
+
+    <!-- Search -->
+    <string name="search_hint">Songs, artists, albums or files</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_prompt">Search your library by title, artist, album or file name.</string>
+    <string name="search_no_results">No results for “%1$s”.</string>
+    <string name="search_play_matches">Play matches</string>
+    <string name="search_unknown_artist">Unknown artist</string>
 
     <!-- More -->
     <string name="more_hidden_sections">Hidden sections</string>

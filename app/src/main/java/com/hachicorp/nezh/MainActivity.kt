@@ -40,6 +40,7 @@ import com.hachicorp.nezh.playback.technicalInfo
 import com.hachicorp.nezh.ui.NowPlayingSupport
 import com.hachicorp.nezh.ui.PlayerActions
 import com.hachicorp.nezh.ui.PlayerScreen
+import com.hachicorp.nezh.ui.SearchSettingsStore
 import com.hachicorp.nezh.ui.SectionStore
 import com.hachicorp.nezh.ui.titleOrUntitled
 import com.hachicorp.nezh.ui.theme.NezhTheme
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var playerConnection: PlayerConnection
     private val library: MusicLibrary get() = (application as NezhApplication).library
     private val sections: SectionStore get() = (application as NezhApplication).sections
+    private val searchSettings: SearchSettingsStore get() = (application as NezhApplication).searchSettings
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,6 +70,7 @@ class MainActivity : ComponentActivity() {
                 val playback by playerConnection.state.collectAsState()
                 val libraryState by library.state.collectAsState()
                 val sectionSettings by sections.settings.collectAsState()
+                val playMatches by searchSettings.playMatches.collectAsState()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 // The picker result is delivered even if the Activity was recreated meanwhile.
@@ -113,6 +116,9 @@ class MainActivity : ComponentActivity() {
                         val tracks = libraryState.tracks
                         lifecycleScope.launch { playerConnection.playTracks(tracks, index) }
                     },
+                    onPlayTracks = { tracks, index ->
+                        lifecycleScope.launch { playerConnection.playTracks(tracks, index) }
+                    },
                     onShuffleAll = {
                         // The whole library (every folder), not only the rows on screen.
                         val tracks = libraryState.tracks
@@ -136,14 +142,17 @@ class MainActivity : ComponentActivity() {
                     onRetryConnection = playerConnection::connect,
                     onSectionsChange = sections::setLayout,
                     onSectionVisited = sections::setLastVisited,
+                    onPlayMatchesChange = searchSettings::setPlayMatches,
                 )
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                 ) { innerPadding ->
                     // Read from disk in the background once per process: the first section to open
-                    // depends on it, so the screen waits for it (a few milliseconds).
-                    sectionSettings?.let { settings ->
+                    // depends on them, so the screen waits for them (a few milliseconds).
+                    val settings = sectionSettings
+                    val searchPlaysMatches = playMatches
+                    if (settings != null && searchPlaysMatches != null) {
                         PlayerScreen(
                             playback = playback,
                             library = libraryState,
@@ -151,6 +160,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(innerPadding),
                             nowPlayingSupport = nowPlayingSupport,
                             sections = settings,
+                            searchPlaysMatches = searchPlaysMatches,
                         )
                     }
                 }

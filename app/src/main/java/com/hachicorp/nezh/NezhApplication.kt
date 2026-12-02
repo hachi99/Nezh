@@ -12,6 +12,7 @@ import com.hachicorp.nezh.library.artwork.ArtworkCacheManager
 import com.hachicorp.nezh.library.artwork.ArtworkStore
 import com.hachicorp.nezh.library.db.NezhDatabase
 import com.hachicorp.nezh.playback.PlaybackSessionStore
+import com.hachicorp.nezh.ui.SearchSettingsStore
 import com.hachicorp.nezh.ui.SectionStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,9 @@ class NezhApplication : Application() {
 
     /** Which sections the bar shows, in what order, and the last one visited; survives Activity recreation. */
     val sections: SectionStore by lazy { SectionStore(this, scope) }
+
+    /** Buscar's «Reproducir coincidencias»; survives Activity recreation. */
+    val searchSettings: SearchSettingsStore by lazy { SearchSettingsStore(this, scope) }
 
     private companion object {
         const val TAG = "NezhApplication"
