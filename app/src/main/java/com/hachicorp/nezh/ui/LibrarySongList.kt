@@ -3,6 +3,7 @@ package com.hachicorp.nezh.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -115,7 +118,11 @@ internal fun LibrarySongList(
     onAddToQueue: (Track) -> Unit,
     listState: LazyListState,
     modifier: Modifier = Modifier,
+    onAddToPlaylist: (List<Track>) -> Unit = {},
+    /** While it is active, tapping a song toggles it (nothing plays). */
+    selection: SongSelection? = null,
 ) {
+    val selecting = selection?.active == true
     // Id of the track whose menu is open; kept here so rows stay light and the menu follows its track.
     var menuFor by remember { mutableStateOf<String?>(null) }
     // List position of each letter's header: leading rows + headers before it + tracks before it.
@@ -125,7 +132,7 @@ internal fun LibrarySongList(
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            item(contentType = "shuffle") { ShuffleAllRow(separator = separator, onClick = onShuffleAll) }
+            item(contentType = "shuffle") { ShuffleAllRow(separator = separator, onClick = { if (!selecting) onShuffleAll() }) }
             library.sections.forEach { section ->
                 stickyHeader(contentType = "letter") { LetterHeader(section.label) }
                 items(count = section.size, contentType = { "song" }) { offset ->
@@ -135,12 +142,14 @@ internal fun LibrarySongList(
                         track = track,
                         isCurrent = track.id == currentMediaId,
                         separator = separator,
-                        onClick = { onTrackClick(index) },
+                        onClick = { if (selecting) selection!!.toggle(track.id) else onTrackClick(index) },
                         menuOpen = menuFor == track.id,
                         onOpenMenu = { menuFor = track.id },
                         onCloseMenu = { menuFor = null },
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
+                        onAddToPlaylist = { onAddToPlaylist(listOf(it)) },
+                        selected = if (selecting) selection!!.isSelected(track.id) else null,
                     )
                 }
             }
@@ -228,6 +237,13 @@ internal fun LetterHeader(label: String) {
  * artist · album (lower contrast), the options menu, and room for the index. A hairline separator
  * at the bottom; no padding, card, corner or background of its own. The current song is marked by
  * a play glyph and the title in the accent color (and announced as playing).
+ *
+ * In a playlist: an entry whose song is not in the library ([available] false) is dimmed and marked
+ * «No disponible»; the menu then also has «Reproducir» ([onPlay]) first and «Eliminar de la
+ * playlist» ([onRemoveFromPlaylist]). «Agregar a playlist» ([onAddToPlaylist]) comes last.
+ *
+ * In a list's selection mode ([selected] not null) the row is a checkbox: [onClick] toggles it, and
+ * there is no menu.
  */
 @Composable
 internal fun SongRow(
@@ -240,19 +256,35 @@ internal fun SongRow(
     onCloseMenu: () -> Unit,
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
+    modifier: Modifier = Modifier,
+    available: Boolean = true,
+    onPlay: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+    onAddToPlaylist: ((Track) -> Unit)? = null,
+    selected: Boolean? = null,
 ) {
     val nowPlaying = if (isCurrent) stringResource(R.string.now_playing_indicator) else null
+    val unavailable = if (available) null else stringResource(R.string.track_unavailable)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(SongRowHeight)
-            .clickable(onClick = onClick)
-            .semantics { if (nowPlaying != null) stateDescription = nowPlaying }
+            .then(
+                if (selected == null) Modifier.clickable(onClick = onClick)
+                else Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
+            )
+            .semantics {
+                when {
+                    nowPlaying != null -> stateDescription = nowPlaying
+                    unavailable != null -> stateDescription = unavailable
+                }
+            }
             .drawBehind {
                 val y = size.height - 0.5f
                 drawLine(separator, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
             }
-            .padding(end = IndexWidth),
+            .padding(end = IndexWidth)
+            .alpha(if (available) 1f else UNAVAILABLE_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtworkImage(artworkUri = track.artworkUri, size = SongRowHeight)
@@ -277,12 +309,16 @@ internal fun SongRow(
                 )
             }
             Text(
-                text = track.subtitle(),
+                text = if (unavailable == null) track.subtitle() else listOf(unavailable, track.subtitle()).filter { it.isNotEmpty() }.joinToString(" · "),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (selected != null) {
+            Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.padding(horizontal = 6.dp))
+            return@Row
         }
         Box {
             Box(
@@ -300,8 +336,17 @@ internal fun SongRow(
                 )
             }
             if (menuOpen) {
-                // Only queue actions: tapping the song already plays it.
+                // Queue (and playlist) actions: tapping the song already plays it.
                 DropdownMenu(expanded = true, onDismissRequest = onCloseMenu) {
+                    if (onPlay != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_play)) },
+                            onClick = {
+                                onCloseMenu()
+                                onPlay()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_play_next)) },
                         onClick = {
@@ -316,11 +361,32 @@ internal fun SongRow(
                             onAddToQueue(track)
                         },
                     )
+                    if (onRemoveFromPlaylist != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_remove_from_playlist)) },
+                            onClick = {
+                                onCloseMenu()
+                                onRemoveFromPlaylist()
+                            },
+                        )
+                    }
+                    if (onAddToPlaylist != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_add_to_playlist)) },
+                            onClick = {
+                                onCloseMenu()
+                                onAddToPlaylist(track)
+                            },
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/** How much an unavailable playlist entry is dimmed. */
+private const val UNAVAILABLE_ALPHA = 0.45f
 
 /**
  * The alphabet index on the right edge: A–Z and #, evenly spread over the list's height. Touching

@@ -264,7 +264,7 @@ There is currently no detection of duplicate songs by content or metadata. Dupli
 
 #### Room schema and migrations
 
-- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 3 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
+- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 4 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
   - Version 1: the library tables `folders`, `tracks`, `folder_tracks` and `artwork`.
   - Version 2 (`MIGRATION_1_2`) adds `playback_session` and `playback_queue_entries` and does not touch the library tables. `NezhDatabaseMigrationTest` checks it on a real version 1 file built from `schemas/1.json`; it does not need `room-testing`.
   - Version 3 (`MIGRATION_2_3`, approved on 2026-12-02 for the collections milestone) adds `albumArtist`, `genre`, `year`, `trackNumber` and `discNumber` to `tracks`, all nullable, and marks every track whose metadata was read (`READ`) as `PENDING`.
@@ -272,6 +272,7 @@ There is currently no detection of duplicate songs by content or metadata. Dupli
     - Tracks that had failed are retried by the usual weekly full reconciliation.
     - `NezhDatabaseMigrationTest` checks it on a real version 2 file (library and saved session); `LibraryIndexTest.tracksIndexedBeforeVersion3AreReadAgainOnceAndKeepTheirMetadataMeanwhile` checks the re-read.
     - A file that cannot be read during that re-read loses its metadata, as any changed file that fails does (existing behavior, unchanged).
+  - Version 4 (`MIGRATION_3_4`, approved on 2026-12-03 for Playlists Core) only creates `playlists` and `playlist_entries` with their indices (see "Playlists (Core)" in Section 8); no table of version 3 is touched. `NezhDatabaseMigrationTest` checks it on a real version 3 file (library, artwork and saved session unchanged, cascade, unique positions) on API 23, 29 and 37.
 - Every schema change requires prior approval (Section 3).
 - An approved schema change must:
   - increment the database version;
@@ -423,6 +424,7 @@ The project already includes:
 - Automatic English/Spanish localization (see "Language and localization"). It was implemented after `a87970b`; check `git status` / `git log` to see whether it has been committed.
 - Library search in the Buscar section, with its contextual queue and the persistent «Reproducir coincidencias» checkbox (see "Library search (Buscar)"), committed in `def689b`.
 - Artistas, Álbumes and Géneros, with their pages (see "Artistas, Álbumes and Géneros"). Implemented on 2026-12-02; check `git status` / `git log` to see whether it has been committed.
+- Local playlists, Core (see "Playlists (Core)"). Implemented on 2026-12-03; check `git status` / `git log` to see whether it has been committed. Playlists Plus is not implemented.
 
 Do not implement these features again without first inspecting their current implementation.
 
@@ -546,7 +548,7 @@ The feature was implemented in five stages and integrated by the owner in a sing
   - Labels shrink down to 10 sp (scaled by the user's font size).
   - If they still do not fit, or an item would be narrower than 48 dp, the bar scrolls sideways.
   - The bar does not scroll by itself to show the selected section.
-- Playlists is a placeholder (an icon and one line, no controls) until its own milestone. Buscar is the library search (see "Library search (Buscar)"); Artistas, Álbumes and Géneros are described in "Artistas, Álbumes and Géneros".
+- Playlists is described in "Playlists (Core)" (the section placeholder, `SectionPlaceholder`, was removed: it had no other use). Buscar is the library search (see "Library search (Buscar)"); Artistas, Álbumes and Géneros are described in "Artistas, Álbumes and Géneros".
 - The bar's new icons are Material Design icons (Apache 2.0), the source already acknowledged in the license notice. Each file names its icon.
 
 ### Library search (Buscar)
@@ -600,6 +602,41 @@ The feature was implemented in five stages and integrated by the owner in a sing
 - Playback: tapping a song of an album page replaces the queue through `PlayerConnection.playTracks` (`PlayerActions.onPlayTracks`) with the songs shown, in that order, from the song tapped. Shuffle, Repeat, Play Next, Add to Queue and the persistent session keep their rules. There are no multi-track queue commands. Navigating alone never touches the queue.
 - Tests: `LibraryCollectionsTest`, `TagValuesTest` and `TitleOrderTest` (JVM); `CollectionScreensUiTest` and `CollectionPlaybackTest` (API 29, the latter with the real player); `MetadataReaderTest`, `TagFormatMatrixTest`, `NezhDatabaseMigrationTest` and `LibraryIndexTest` (API 29 and 37); `CollectionsBenchmarkTest`.
 
+### Playlists (Core)
+
+Implemented on 2026-12-03. The milestone was split by the owner: Core (this) and Plus, which is **not** implemented and must not be started without its own authorization: playlist descriptions, custom covers (import, 1:1 512 × 512 crop, EXIF), the 2×2 album mosaic, the playlist identity editor and the visual redesign of Playlists and Álbumes. Plus will need its own Room migration (description, cover file, `updatedAt`); Core deliberately has none of those columns.
+
+Data (Room v4, `library/db`):
+- `playlists` (`PlaylistEntity`): `id` (UUID), `name` (never blank; duplicates allowed), `position` (`Long`, unique), `createdAt`.
+- `playlist_entries` (`PlaylistEntryEntity`): `entryId` (UUID: each appearance of a song is its own entry; duplicates allowed), `playlistId` (foreign key, `ON DELETE CASCADE`), `position` (`Long`, unique per playlist), `trackId`, `addedAt`, and snapshots written when added and never updated: `titleSnapshot` (`Track.title`), `artistSnapshot` (`Track.performer`), `albumSnapshot`, `albumOwnerSnapshot` (`Track.albumOwner`, already resolved: `albumArtist ?: artist`).
+- No foreign key to `tracks`, on purpose: an entry survives its song leaving the library (file gone, folder removed, permission lost, folder unavailable) and works again when the same `trackId` comes back. No fuzzy matching.
+
+`PlaylistStore` (`library/playlist`, created in `NezhApplication`):
+- The only writer. Every operation takes a `Mutex`, runs on `Dispatchers.IO` with the blocking DAO (the project's DAO convention) inside one `runInTransaction`, so it is applied whole or not at all. A failure is logged and returns `PlaylistResult.Failed` with nothing changed.
+- Operations name rows by id; an id that no longer exists (or belongs to another playlist) changes nothing (`Stale`); a move to where it already is changes nothing (`Unchanged`).
+- `MainActivity` launches edits in `NezhApplication.appScope`: leaving a screen or the Activity does not cancel them; the process dying does (the transaction is then simply not applied).
+- `create` returns the id after the row is written (the screen then opens the playlist). `createWithTracks` («Nueva playlist» from «Agregar a playlist») creates and adds in one transaction; the screen stays where it was.
+
+Positions (`PlaylistPositions`, the same rules for playlists and for the entries of one playlist):
+- `STEP` = 1024; every stored position is within `MIN_POS` = −2^61 … `MAX_POS` = 2^61, which keeps every calculation free of overflow (`next − prev` ≤ 2^62; room is checked by division or against `MIN_POS + STEP` / `MAX_POS − STEP`, never by adding first). Read order: `position`, then `entryId` / `id`.
+- Appending N: after the last, `STEP` apart. Moving M after A (null: to the start): the neighbours are found without M; the midpoint `prev + (next − prev) / 2` (or one `STEP` before the first / after the last). Only M is written. Deleting renumbers nothing.
+- No room (at the start, between neighbours, at the end, or for a batch): the set is compacted in the same transaction, in two phases so the unique index never sees two rows on one position: first to `Long.MIN_VALUE + i` (below every valid position), then to `i · STEP`, with one compiled `UPDATE` statement. Then the operation is computed again (there is always room after a compaction). A stored position out of bounds (corrupt data) fails the transaction.
+- Measured (`PlaylistBenchmarkTest`, emulators, median of 5): read 10,000 entries ~80–120 ms; add 1,000 ~130–220 ms; remove 1,000 ~50 ms; a move ~10 ms. Compacting 10,000 entries ~1.1–2.0 s, above the original 500 ms target: accepted provisionally by the owner (2026-12-03); do not replace it with windowed compaction without approval. During a compaction the main thread stays free (longest stall 19–61 ms), reads are not blocked (WAL), and other Room writes (library scan, playback session saves, on background threads) wait until it ends.
+
+Playback (`playback/PlaylistPlayback.kt`, `playableQueue`):
+- The playlist's available songs (in `LibraryState.tracksById`), in their saved order, duplicates included, go to the existing `PlayerConnection.playTracks` (from the entry tapped, or the first) or `shuffleAll` («Todo aleatorio»). No new queue, no `PlaybackService` change; each song is a new queue entry. The queue is a copy: editing the playlist later never changes it.
+- Unavailable entries are left out and counted in one notice; with none available nothing plays and a notice says so. Tapping an unavailable entry, or using «Reproducir a continuación» / «Agregar a la cola» on it, only shows a notice.
+
+Screens (`ui/PlaylistScreens.kt`, `ui/SongSelection.kt`):
+- Playlists section: «Nueva playlist» (asks only for a name, creates an empty playlist and opens it), the list in its manual order (long press and drag, or «Subir»/«Bajar»), each row (`CoverRow`, extracted from Álbumes' row, whose look is unchanged) with the neutral thumbnail, name and song count, and the menu Reproducir, Todo aleatorio, Renombrar (keeps the position), Eliminar (with confirmation; never deletes audio files).
+- A playlist's page: its entries in order; unavailable ones dimmed with «No disponible» and their snapshots. Song menu: Reproducir, Reproducir a continuación, Agregar a la cola, Eliminar de la playlist, Agregar a playlist. Long press and drag (or «Subir»/«Bajar») reorders.
+- A drag shows the new order at once; if the store rejects the move (failed, stale, unchanged) the list goes back to the saved order (Room emits nothing then).
+- «Agregar a playlist» in the song menu of Música, Buscar, the album page and a playlist's page: a dialog with the playlists in their order and «Nueva playlist». One notice per operation.
+- Selection mode, entered with «Seleccionar» (never by long press, which drags in a playlist): Música, Buscar, the album page and a playlist's page (Artistas and Géneros list no songs). Tapping toggles; nothing plays, no menu, no drag. Track ids outside playlists, entry ids inside. Added in the list's order, not the tap order. Back leaves the mode first; changing Buscar's query clears it. Actions: «Agregar a playlist»; in a playlist also «Eliminar».
+- The Room flows are collected only while a screen showing playlists (or the dialog) is composed.
+
+Tests: `PlaylistPositionsTest`, `PlayableQueueTest` (JVM); `PlaylistStoreTest`, `PlaylistBenchmarkTest`, `NezhDatabaseMigrationTest` (API 23, 29, 37); `PlaylistScreensUiTest`, `PlaylistPlaybackTest` (real player) (API 23 and 29). Not yet tested on the Moto.
+
 ### Current development priorities
 
 The product owner determines the order of work. The known roadmap includes:
@@ -610,7 +647,7 @@ The product owner determines the order of work. The known roadmap includes:
 4. Persistent playback session (implemented; see "Playback session persistence" in Section 7). Media3 playback resumption for system and Bluetooth controls (`onPlaybackResumption`, a media button receiver) is not part of it and is not implemented.
 5. Library search (implemented; see "Library search (Buscar)").
 6. Artist, album and genre browsing (implemented; see "Artistas, Álbumes and Géneros").
-7. Playlist improvements and iTunes XML synchronization.
+7. Playlist improvements and iTunes XML synchronization (local playlists Core implemented; see "Playlists (Core)". Playlists Plus and iTunes are not).
 8. GitHub Releases-based application updates.
 9. Automatic Spanish/English localization (implemented; see "Language and localization").
 10. GitHub-based CI/CD.
@@ -702,6 +739,11 @@ Do not ask the project owner to perform tests that can reasonably be performed t
   - `Nezh_API_29`: Compose UI tests, i.e. the `ui` package.
   - `Medium_Phone_API_37.0`: playback tests, i.e. the `playback` package.
   - Compose UI tests that use the compose rule cannot run on API 37. Espresso 3.5.1 fails there with `InputManager.getInstance`. For API 37 checks, use `ActivityScenario` (see `NezhDynamicColorTest`).
+  - `Nezh_API_23` (google_apis x86_64, created on 2026-12-03): minSdk compatibility checks.
+    - Right after its first boot its Android framework once restarted by itself and lost the installed apps; reinstall if `am instrument` cannot find the instrumentation.
+    - On it, `listOf()` with 12 strings in a test (compiled to `filled-new-array/range`) ran as a null array; `NezhDatabaseMigrationTest` builds its SQL lists with `add()` for that reason. App code using the same instruction with 8–10 elements works there. Cause not proven.
+  - Run one emulator at a time, and close it before starting the next (owner's instruction, 2026-12-03). Run targeted tests; full suites only with a reason.
+  - `lint` must report no `NewApi` (minSdk 23): `Comparator.thenComparing` and similar Java 8 defaults need API 24; use Kotlin's `thenBy` / `compareBy`.
 - The owner's physical device is a Moto G7 Plus. While it is connected:
   - Never use Gradle `connectedDebugAndroidTest`: it uninstalls the app and wipes the owner's data. Install with `adb -s <device> install -r` and run tests with `am instrument`.
   - Do not install on it or change it without the owner's explicit permission.
@@ -717,6 +759,7 @@ Do not ask the project owner to perform tests that can reasonably be performed t
   - `UnicodePlaybackTest`: in full-package runs.
   - `FormatCompatibilityTest.formatMatrix`.
   - `loadingAQueueOfThousandsOfTracksDoesNotBlockTheMainThread`.
+  - `ArtworkImageTest.trackWithoutCoverShowsThePlaceholder` (API 29): failed in 2 of 4 full runs of the `ui` + `library` packages (its first wait, «cover shown»), passed 12 of 12 targeted runs, including with the same tests before it. The screen never turns off on that emulator. No relation with Playlists Core found; `ArtworkImage` was not changed.
 - In Compose UI tests, long-press and snackbar timeouts run on `compose.mainClock`; advance it, because `SystemClock.sleep` does not. For long-press drags, send raw `MotionEvent`s to the window, as `QueueTabReorderTest` does.
 
 ## 10. Working procedure

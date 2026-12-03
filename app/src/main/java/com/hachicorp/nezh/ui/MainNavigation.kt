@@ -337,33 +337,3 @@ private fun SectionEditRow(
         }
     }
 }
-
-// --- Sections not built yet ---------------------------------------------------------------------
-
-/** A section whose content comes in a later milestone: its icon and one line, no controls. */
-@Composable
-internal fun SectionPlaceholder(section: Section, modifier: Modifier = Modifier) {
-    val text = when (section) {
-        Section.PLAYLISTS -> R.string.placeholder_playlists
-        Section.MUSIC, Section.ARTISTS, Section.ALBUMS, Section.GENRES, Section.SEARCH, Section.MORE -> return
-    }
-    Column(
-        modifier = modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            painterResource(section.icon),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(48.dp),
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(text),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}

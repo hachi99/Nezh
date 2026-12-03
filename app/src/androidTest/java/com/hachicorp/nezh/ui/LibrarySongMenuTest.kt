@@ -60,12 +60,13 @@ class LibrarySongMenuTest {
     }
 
     @Test
-    fun theMenuHasExactlyPlayNextAndAddToQueue() {
+    fun theMenuHasExactlyPlayNextAddToQueueAndAddToPlaylist() {
         show()
         openMenu("A2")
-        compose.onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).assertCountEquals(2)
+        compose.onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).assertCountEquals(3)
         compose.onNodeWithText(context.getString(R.string.action_play_next)).assertExists()
         compose.onNodeWithText(context.getString(R.string.action_add_to_queue)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.action_add_to_playlist)).assertExists()
         compose.onAllNodesWithText(context.getString(R.string.action_play)).assertCountEquals(0)
     }
 

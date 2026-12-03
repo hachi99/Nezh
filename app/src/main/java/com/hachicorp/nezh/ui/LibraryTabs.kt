@@ -61,8 +61,12 @@ internal fun LibraryTab(
     onAddToQueue: (Track) -> Unit,
     onAddFolder: () -> Unit,
     modifier: Modifier = Modifier,
+    onAddToPlaylist: (List<Track>) -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
+    /** False while Now Playing covers it: Back is then Now Playing's. */
+    backEnabled: Boolean = true,
 ) {
+    val selection = rememberSongSelection()
     Column(modifier = modifier) {
         if (library.isScanning) LinearProgressIndicator(Modifier.fillMaxWidth())
         when {
@@ -78,7 +82,16 @@ internal fun LibraryTab(
                 ),
             )
             else -> {
-                LibraryHeader(trackCount = library.tracks.size)
+                if (selection.active) {
+                    SelectionBar(selection, backEnabled) {
+                        SelectionAction(selection, R.string.action_add_to_playlist) {
+                            onAddToPlaylist(selection.chosen(library.tracks) { it.id })
+                            selection.end()
+                        }
+                    }
+                } else {
+                    LibraryHeader(trackCount = library.tracks.size, selection)
+                }
                 LibrarySongList(
                     library = library,
                     currentMediaId = currentMediaId,
@@ -86,7 +99,9 @@ internal fun LibraryTab(
                     onShuffleAll = onShuffleAll,
                     onPlayNext = onPlayNext,
                     onAddToQueue = onAddToQueue,
+                    onAddToPlaylist = onAddToPlaylist,
                     listState = listState,
+                    selection = selection,
                 )
             }
         }
@@ -94,7 +109,7 @@ internal fun LibraryTab(
 }
 
 @Composable
-private fun LibraryHeader(trackCount: Int) {
+private fun LibraryHeader(trackCount: Int, selection: SongSelection) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -104,6 +119,7 @@ private fun LibraryHeader(trackCount: Int) {
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.weight(1f),
         )
+        SelectButton(selection)
     }
 }
 

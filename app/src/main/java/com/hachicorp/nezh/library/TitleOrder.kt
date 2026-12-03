@@ -56,7 +56,8 @@ object TitleOrder {
     ): Pair<List<T>, List<TrackSection>> {
         val collator = Collator.getInstance(locale).apply { strength = Collator.SECONDARY }
         var order = compareBy<SortKey<T>> { it.rank }.thenBy { it.key }.thenBy { it.name }
-        if (tieBreak != null) order = order.thenComparing { a, b -> tieBreak.compare(a.item, b.item) }
+        // Kotlin's thenBy, not Comparator.thenComparing: that one needs API 24 (minSdk is 23).
+        if (tieBreak != null) order = order.thenBy(tieBreak) { it.item }
         val keys = items.map { SortKey(it, name(it), collator) }.sortedWith(order)
         val sorted = keys.map { it.item }
         val sections = ArrayList<TrackSection>()

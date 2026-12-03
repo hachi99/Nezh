@@ -1,11 +1,13 @@
 package com.hachicorp.nezh.library.db
 
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,21 +30,25 @@ class NezhDatabaseMigrationTest {
         context.deleteDatabase(name)
     }
 
-    /** schemas/1.json: tables, indices and Room's identity for version 1. */
-    private val version1 = listOf(
-        "CREATE TABLE IF NOT EXISTS `folders` (`id` TEXT NOT NULL, `authority` TEXT NOT NULL, `treeDocumentId` TEXT NOT NULL, `uri` TEXT NOT NULL, `name` TEXT NOT NULL, `position` INTEGER NOT NULL, `lastScanStatus` TEXT NOT NULL, `lastCompletedScanAt` INTEGER, `lastFullReconcileAt` INTEGER, PRIMARY KEY(`id`))",
-        "CREATE TABLE IF NOT EXISTS `tracks` (`id` TEXT NOT NULL, `authority` TEXT NOT NULL, `documentId` TEXT NOT NULL, `displayName` TEXT NOT NULL, `mimeType` TEXT, `sizeBytes` INTEGER, `lastModified` INTEGER, `title` TEXT, `artist` TEXT, `album` TEXT, `durationMs` INTEGER, `format` TEXT, `metadataState` INTEGER NOT NULL, `metadataSizeBytes` INTEGER, `metadataLastModified` INTEGER, `artworkHash` TEXT, PRIMARY KEY(`id`))",
-        "CREATE INDEX IF NOT EXISTS `index_tracks_artist` ON `tracks` (`artist`)",
-        "CREATE INDEX IF NOT EXISTS `index_tracks_album` ON `tracks` (`album`)",
-        "CREATE INDEX IF NOT EXISTS `index_tracks_artworkHash` ON `tracks` (`artworkHash`)",
-        "CREATE TABLE IF NOT EXISTS `folder_tracks` (`folderId` TEXT NOT NULL, `trackId` TEXT NOT NULL, `innerPath` TEXT NOT NULL, `documentUri` TEXT NOT NULL, `sortKey` BLOB NOT NULL, PRIMARY KEY(`folderId`, `trackId`), FOREIGN KEY(`folderId`) REFERENCES `folders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`trackId`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "CREATE INDEX IF NOT EXISTS `index_folder_tracks_trackId` ON `folder_tracks` (`trackId`)",
-        "CREATE INDEX IF NOT EXISTS `index_folder_tracks_folderId_sortKey` ON `folder_tracks` (`folderId`, `sortKey`)",
-        "CREATE TABLE IF NOT EXISTS `artwork` (`hash` TEXT NOT NULL, `fileName` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `lastAccessedAt` INTEGER NOT NULL, PRIMARY KEY(`hash`))",
-        "CREATE INDEX IF NOT EXISTS `index_artwork_lastAccessedAt` ON `artwork` (`lastAccessedAt`)",
-        "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-        "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '91a561ffa1b6a32a613fbd4215e9d973')",
-    )
+    /**
+     * schemas/1.json: tables, indices and Room's identity for version 1. Built with add() on purpose:
+     * listOf() with 12 strings compiles to filled-new-array/range, which the API 23 emulator runs as a
+     * null array (the class could not even be created there).
+     */
+    private val version1 = buildList {
+        add("CREATE TABLE IF NOT EXISTS `folders` (`id` TEXT NOT NULL, `authority` TEXT NOT NULL, `treeDocumentId` TEXT NOT NULL, `uri` TEXT NOT NULL, `name` TEXT NOT NULL, `position` INTEGER NOT NULL, `lastScanStatus` TEXT NOT NULL, `lastCompletedScanAt` INTEGER, `lastFullReconcileAt` INTEGER, PRIMARY KEY(`id`))")
+        add("CREATE TABLE IF NOT EXISTS `tracks` (`id` TEXT NOT NULL, `authority` TEXT NOT NULL, `documentId` TEXT NOT NULL, `displayName` TEXT NOT NULL, `mimeType` TEXT, `sizeBytes` INTEGER, `lastModified` INTEGER, `title` TEXT, `artist` TEXT, `album` TEXT, `durationMs` INTEGER, `format` TEXT, `metadataState` INTEGER NOT NULL, `metadataSizeBytes` INTEGER, `metadataLastModified` INTEGER, `artworkHash` TEXT, PRIMARY KEY(`id`))")
+        add("CREATE INDEX IF NOT EXISTS `index_tracks_artist` ON `tracks` (`artist`)")
+        add("CREATE INDEX IF NOT EXISTS `index_tracks_album` ON `tracks` (`album`)")
+        add("CREATE INDEX IF NOT EXISTS `index_tracks_artworkHash` ON `tracks` (`artworkHash`)")
+        add("CREATE TABLE IF NOT EXISTS `folder_tracks` (`folderId` TEXT NOT NULL, `trackId` TEXT NOT NULL, `innerPath` TEXT NOT NULL, `documentUri` TEXT NOT NULL, `sortKey` BLOB NOT NULL, PRIMARY KEY(`folderId`, `trackId`), FOREIGN KEY(`folderId`) REFERENCES `folders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`trackId`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        add("CREATE INDEX IF NOT EXISTS `index_folder_tracks_trackId` ON `folder_tracks` (`trackId`)")
+        add("CREATE INDEX IF NOT EXISTS `index_folder_tracks_folderId_sortKey` ON `folder_tracks` (`folderId`, `sortKey`)")
+        add("CREATE TABLE IF NOT EXISTS `artwork` (`hash` TEXT NOT NULL, `fileName` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `lastAccessedAt` INTEGER NOT NULL, PRIMARY KEY(`hash`))")
+        add("CREATE INDEX IF NOT EXISTS `index_artwork_lastAccessedAt` ON `artwork` (`lastAccessedAt`)")
+        add("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
+        add("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '91a561ffa1b6a32a613fbd4215e9d973')")
+    }
 
     private fun createVersion1WithData() {
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use { db ->
@@ -60,21 +66,20 @@ class NezhDatabaseMigrationTest {
         }
     }
 
-    private fun NezhDatabase.rows(sql: String): List<List<Any?>> =
-        openHelper.readableDatabase.query(sql).use { c ->
-            buildList {
-                while (c.moveToNext()) {
-                    add((0 until c.columnCount).map { i ->
-                        when (c.getType(i)) {
-                            android.database.Cursor.FIELD_TYPE_NULL -> null
-                            android.database.Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
-                            android.database.Cursor.FIELD_TYPE_BLOB -> c.getBlob(i).toList()
-                            else -> c.getString(i)
-                        }
-                    })
+    private fun NezhDatabase.rows(sql: String): List<List<Any?>> = openHelper.readableDatabase.query(sql).use(::rowsOf)
+
+    private fun rowsOf(c: android.database.Cursor): List<List<Any?>> = buildList {
+        while (c.moveToNext()) {
+            add((0 until c.columnCount).map { i ->
+                when (c.getType(i)) {
+                    android.database.Cursor.FIELD_TYPE_NULL -> null
+                    android.database.Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                    android.database.Cursor.FIELD_TYPE_BLOB -> c.getBlob(i).toList()
+                    else -> c.getString(i)
                 }
-            }
+            })
         }
+    }
 
     @Test
     fun theFourLibraryTablesKeepTheirDataAndThereIsNoSessionYet() {
@@ -112,7 +117,7 @@ class NezhDatabaseMigrationTest {
             // And the library DAOs read the migrated data as before.
             assertEquals("Canción A", db.trackDao().getTrack("p::Music/a.mp3")?.title)
             assertEquals(2, db.folderDao().getAll().size)
-            assertEquals(3L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(4L, db.rows("PRAGMA user_version").single().single())
         } finally {
             db.close()
         }
@@ -147,7 +152,7 @@ class NezhDatabaseMigrationTest {
         createVersion2WithData()
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(3L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(4L, db.rows("PRAGMA user_version").single().single())
             assertEquals(
                 listOf(
                     // Was READ (1): PENDING (0) now, with its title, artist, album, cover... kept.
@@ -171,6 +176,78 @@ class NezhDatabaseMigrationTest {
             val track = db.trackDao().getTrack("p::Music/a.mp3")!!
             assertEquals(null, track.albumArtist)
             assertEquals("Artista", track.artist)
+        } finally {
+            db.close()
+        }
+    }
+
+    /** schemas/3.json on top of version 2: the collection columns and Room's identity for version 3. */
+    private val version3Additions = listOf(
+        "ALTER TABLE `tracks` ADD COLUMN `albumArtist` TEXT",
+        "ALTER TABLE `tracks` ADD COLUMN `genre` TEXT",
+        "ALTER TABLE `tracks` ADD COLUMN `year` INTEGER",
+        "ALTER TABLE `tracks` ADD COLUMN `trackNumber` INTEGER",
+        "ALTER TABLE `tracks` ADD COLUMN `discNumber` INTEGER",
+    )
+
+    private fun createVersion3WithData() {
+        createVersion2WithData()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            version3Additions.forEach(db::execSQL)
+            db.execSQL("UPDATE tracks SET albumArtist = 'Varios', genre = 'Rock', year = 1975, trackNumber = 3, discNumber = 1 WHERE id = 'p::Music/a.mp3'")
+            // Room's identity for version 3 (schemas/3.json).
+            db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1b75835cb84fb63171261dccf8e1f35f')")
+            db.version = 3
+        }
+    }
+
+    /** Every table before version 4 (add(), not listOf(): see [version1]). */
+    private val existingTables = buildList {
+        add("folders")
+        add("tracks")
+        add("folder_tracks")
+        add("artwork")
+        add("playback_session")
+        add("playback_queue_entries")
+    }
+
+    /**
+     * Version 3 → 4 adds the playlist tables only: every library row, cover and the saved playback
+     * session are unchanged; the new tables are empty, usable, and deleting a playlist cascades to
+     * its entries.
+     */
+    @Test
+    fun version4AddsEmptyPlaylistTablesAndChangesNothingElse() {
+        createVersion3WithData()
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+            existingTables.associateWith { table -> raw.rawQuery("SELECT * FROM $table ORDER BY 1", null).use(::rowsOf) }
+        }
+        assertEquals("the version 3 file has data in every table", true, before.values.all { it.isNotEmpty() })
+        val db = NezhDatabase.open(context, name)
+        try {
+            assertEquals(4L, db.rows("PRAGMA user_version").single().single())
+            before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT * FROM $table ORDER BY 1")) }
+            assertEquals(emptyList<Any>(), db.rows("SELECT * FROM playlists"))
+            assertEquals(emptyList<Any>(), db.rows("SELECT * FROM playlist_entries"))
+
+            val dao = db.playlistDao()
+            dao.insertPlaylist(PlaylistEntity(id = "pl", name = "Mix", position = 0, createdAt = 1))
+            dao.insertEntries(
+                listOf(
+                    PlaylistEntryEntity("e1", "pl", 0, "p::Music/a.mp3", "Canción A", "Artista", "Álbum", "Varios", 2),
+                    PlaylistEntryEntity("e2", "pl", 1024, "p::Music/a.mp3", "Canción A", "Artista", "Álbum", "Varios", 3),
+                )
+            )
+            assertEquals(listOf("e1", "e2"), dao.entries("pl").map { it.entryId })
+            // Positions are unique: within a playlist, and among playlists.
+            assertThrows(SQLiteConstraintException::class.java) {
+                dao.insertEntries(listOf(PlaylistEntryEntity("e3", "pl", 1024, "p::Music/b.flac", "b", null, null, null, 4)))
+            }
+            assertThrows(SQLiteConstraintException::class.java) {
+                dao.insertPlaylist(PlaylistEntity(id = "other", name = "Mix", position = 0, createdAt = 5))
+            }
+            dao.deletePlaylist("pl")
+            assertEquals("cascade", emptyList<Any>(), db.rows("SELECT * FROM playlist_entries"))
         } finally {
             db.close()
         }

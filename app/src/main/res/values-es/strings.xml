@@ -25,7 +25,47 @@
     <string name="section_playlists">Playlists</string>
     <string name="section_search">Buscar</string>
     <string name="section_more">Más</string>
-    <string name="placeholder_playlists">Aquí estarán tus playlists. Esta sección aún no está disponible.</string>
+
+    <!-- Playlists -->
+    <string name="playlists_new">Nueva playlist</string>
+    <string name="playlists_empty">Todavía no tienes playlists.</string>
+    <string name="playlist_empty">Esta playlist está vacía. Agrega canciones desde su menú (⋮) en Música, Buscar o un álbum.</string>
+    <string name="playlist_name">Nombre</string>
+    <string name="playlist_create">Crear</string>
+    <string name="playlist_rename_title">Renombrar playlist</string>
+    <string name="playlist_delete_title">¿Eliminar «%1$s»?</string>
+    <string name="playlist_delete_message">Solo se elimina la playlist: sus canciones siguen en tu biblioteca.</string>
+    <string name="playlist_options">Opciones de %1$s</string>
+    <string name="action_rename">Renombrar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_add_to_playlist">Agregar a playlist</string>
+    <string name="action_remove_from_playlist">Eliminar de la playlist</string>
+    <string name="track_unavailable">No disponible</string>
+    <string name="action_select">Seleccionar</string>
+    <plurals name="selection_count">
+        <item quantity="one">%1$d seleccionada</item>
+        <item quantity="many">%1$d seleccionadas</item>
+        <item quantity="other">%1$d seleccionadas</item>
+    </plurals>
+    <string name="playlist_song_unavailable">Esta canción no está disponible.</string>
+    <string name="playlist_nothing_available">Ninguna canción de esta playlist está disponible.</string>
+    <string name="playlist_change_failed">No se pudo modificar la playlist.</string>
+    <plurals name="playlist_skipped">
+        <item quantity="one">Se omitió %1$d canción no disponible.</item>
+        <item quantity="many">Se omitieron %1$d canciones no disponibles.</item>
+        <item quantity="other">Se omitieron %1$d canciones no disponibles.</item>
+    </plurals>
+    <plurals name="playlist_added">
+        <item quantity="one">%1$d canción agregada a %2$s.</item>
+        <item quantity="many">%1$d canciones agregadas a %2$s.</item>
+        <item quantity="other">%1$d canciones agregadas a %2$s.</item>
+    </plurals>
+    <plurals name="playlist_removed">
+        <item quantity="one">%1$d canción eliminada de la playlist.</item>
+        <item quantity="many">%1$d canciones eliminadas de la playlist.</item>
+        <item quantity="other">%1$d canciones eliminadas de la playlist.</item>
+    </plurals>
 
     <!-- Artistas, Álbumes, Géneros -->
     <string name="unknown_artist">Artista desconocido</string>

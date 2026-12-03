@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,6 +89,7 @@ data class PlayerActions(
     val onSectionVisited: (Section) -> Unit = {},
     /** Buscar's «Reproducir coincidencias» was checked or unchecked. */
     val onPlayMatchesChange: (Boolean) -> Unit = {},
+    val playlists: PlaylistActions = PlaylistActions(),
 )
 
 /**
@@ -133,6 +135,9 @@ fun PlayerScreen(
     // Keeps each section's own state (scroll position...) while another one is shown.
     val savedStates = rememberSaveableStateHolder()
     val libraryListState = rememberLazyListState()
+    // «Agregar a playlist», from any section: the songs to add while the dialog is open.
+    var addingToPlaylist by remember { mutableStateOf<List<Track>?>(null) }
+    val onAddToPlaylist: (List<Track>) -> Unit = { addingToPlaylist = it }
     Box(modifier = modifier.fillMaxSize()) {
         // While Now Playing covers it, all this is hidden from accessibility services.
         Column(modifier = Modifier.fillMaxSize().then(if (nowPlayingOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -150,11 +155,11 @@ fun PlayerScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 savedStates.SaveableStateProvider(destination.stateKey) {
                     when (val shown = destination) {
-                        is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen) {
+                        is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {
                             destination = Destination.FromMore(it)
                         }
                         is Destination.FromMore -> when (val page = shown.page) {
-                            is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen) {}
+                            is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {}
                             MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
                             MorePage.Folders -> FoldersTab(
                                 library = library,
@@ -187,6 +192,9 @@ fun PlayerScreen(
             )
         }
     }
+    addingToPlaylist?.let { tracks ->
+        AddToPlaylistDialog(tracks, actions.playlists, onDismiss = { addingToPlaylist = null })
+    }
 }
 
 private fun Destination.title(): Int = when (this) {
@@ -211,6 +219,7 @@ private fun SectionContent(
     searchPlaysMatches: Boolean,
     /** False while Now Playing covers the section: Back is then Now Playing's. */
     backEnabled: Boolean,
+    onAddToPlaylist: (List<Track>) -> Unit,
     onOpenFromMore: (MorePage) -> Unit,
 ) {
     when (section) {
@@ -221,9 +230,11 @@ private fun SectionContent(
             onShuffleAll = actions.onShuffleAll,
             onPlayNext = actions.onPlayNext,
             onAddToQueue = actions.onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
             onAddFolder = actions.onAddFolder,
             modifier = Modifier.fillMaxSize(),
             listState = libraryListState,
+            backEnabled = backEnabled,
         )
         Section.SEARCH -> SearchScreen(
             library = library,
@@ -233,7 +244,9 @@ private fun SectionContent(
             onPlayTracks = actions.onPlayTracks,
             onPlayNext = actions.onPlayNext,
             onAddToQueue = actions.onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
             modifier = Modifier.fillMaxSize(),
+            backEnabled = backEnabled,
         )
         Section.ARTISTS, Section.ALBUMS, Section.GENRES -> CollectionSection(
             section = section,
@@ -244,10 +257,20 @@ private fun SectionContent(
             onShuffleTracks = actions.onShuffleTracks,
             onPlayNext = actions.onPlayNext,
             onAddToQueue = actions.onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Section.PLAYLISTS -> PlaylistsSection(
+            library = library,
+            currentMediaId = playback.currentMediaId,
+            backEnabled = backEnabled,
+            actions = actions.playlists,
+            onPlayNext = actions.onPlayNext,
+            onAddToQueue = actions.onAddToQueue,
+            onAddToPlaylist = onAddToPlaylist,
             modifier = Modifier.fillMaxSize(),
         )
         Section.MORE -> MoreScreen(layout = layout, onOpen = onOpenFromMore, modifier = Modifier.fillMaxSize())
-        else -> SectionPlaceholder(section)
     }
 }
 

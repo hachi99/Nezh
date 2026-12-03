@@ -283,6 +283,101 @@ interface PlaybackSessionDao {
     fun trackInfo(trackIds: List<String>): List<QueuedTrackInfo>
 }
 
+/** A playlist as the list shows it. */
+data class PlaylistSummary(val id: String, val name: String, val position: Long, val entryCount: Int)
+
+/** A row of an ordered set (playlists, or the entries of one playlist): its id and position. */
+data class PositionedRow(val id: String, val position: Long)
+
+/**
+ * Playlists and their entries. Only PlaylistStore writes them, one operation at a time, each in one
+ * transaction; it keeps every position within its bounds (PlaylistPositions).
+ */
+@Dao
+interface PlaylistDao {
+    @Query(
+        """
+        SELECT p.id, p.name, p.position,
+               (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlistId = p.id) AS entryCount
+        FROM playlists p ORDER BY p.position, p.id
+        """
+    )
+    fun observePlaylists(): Flow<List<PlaylistSummary>>
+
+    @Query("SELECT * FROM playlist_entries WHERE playlistId = :playlistId ORDER BY position, entryId")
+    fun observeEntries(playlistId: String): Flow<List<PlaylistEntryEntity>>
+
+    @Query("SELECT * FROM playlists WHERE id = :id")
+    fun playlist(id: String): PlaylistEntity?
+
+    @Query("SELECT * FROM playlist_entries WHERE playlistId = :playlistId ORDER BY position, entryId")
+    fun entries(playlistId: String): List<PlaylistEntryEntity>
+
+    @Query("SELECT * FROM playlist_entries WHERE entryId = :entryId")
+    fun entry(entryId: String): PlaylistEntryEntity?
+
+    @Insert
+    fun insertPlaylist(playlist: PlaylistEntity)
+
+    @Insert
+    fun insertEntries(entries: List<PlaylistEntryEntity>)
+
+    @Query("UPDATE playlists SET name = :name WHERE id = :id")
+    fun rename(id: String, name: String): Int
+
+    /** Its entries go too (CASCADE); PlaylistStore also deletes them explicitly. */
+    @Query("DELETE FROM playlists WHERE id = :id")
+    fun deletePlaylist(id: String): Int
+
+    @Query("DELETE FROM playlist_entries WHERE playlistId = :playlistId")
+    fun deleteAllEntries(playlistId: String)
+
+    @Query("DELETE FROM playlist_entries WHERE playlistId = :playlistId AND entryId IN (:entryIds)")
+    fun deleteEntries(playlistId: String, entryIds: List<String>): Int
+
+    // Positions of the playlists.
+
+    @Query("SELECT id, position FROM playlists ORDER BY position, id")
+    fun playlistPositions(): List<PositionedRow>
+
+    @Query("SELECT MAX(position) FROM playlists")
+    fun maxPlaylistPosition(): Long?
+
+    /** The first playlist after [position], not counting [excluding]. */
+    @Query("SELECT position FROM playlists WHERE position > :position AND id != :excluding ORDER BY position LIMIT 1")
+    fun playlistPositionAfter(position: Long, excluding: String): Long?
+
+    @Query("SELECT position FROM playlists WHERE id != :excluding ORDER BY position LIMIT 1")
+    fun firstPlaylistPosition(excluding: String): Long?
+
+    @Query("UPDATE playlists SET position = :position WHERE id = :id")
+    fun setPlaylistPosition(id: String, position: Long)
+
+    // Positions of the entries of one playlist.
+
+    @Query("SELECT entryId AS id, position FROM playlist_entries WHERE playlistId = :playlistId ORDER BY position, entryId")
+    fun entryPositions(playlistId: String): List<PositionedRow>
+
+    @Query("SELECT MAX(position) FROM playlist_entries WHERE playlistId = :playlistId")
+    fun maxEntryPosition(playlistId: String): Long?
+
+    /** The first entry of [playlistId] after [position], not counting [excluding]. */
+    @Query(
+        """
+        SELECT position FROM playlist_entries
+        WHERE playlistId = :playlistId AND position > :position AND entryId != :excluding
+        ORDER BY position LIMIT 1
+        """
+    )
+    fun entryPositionAfter(playlistId: String, position: Long, excluding: String): Long?
+
+    @Query("SELECT position FROM playlist_entries WHERE playlistId = :playlistId AND entryId != :excluding ORDER BY position LIMIT 1")
+    fun firstEntryPosition(playlistId: String, excluding: String): Long?
+
+    @Query("UPDATE playlist_entries SET position = :position WHERE entryId = :entryId")
+    fun setEntryPosition(entryId: String, position: Long)
+}
+
 /** A track's file as reached through one configured folder ([authority] + [treeDocumentId]). */
 data class TrackLocation(
     val trackId: String,

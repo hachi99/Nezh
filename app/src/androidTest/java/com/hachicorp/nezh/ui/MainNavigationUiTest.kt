@@ -89,7 +89,7 @@ class MainNavigationUiTest {
         ARTISTS to uiText(R.string.unknown_artist),
         ALBUMS to uiText(R.string.unknown_album),
         GENRES to uiText(R.string.unknown_genre),
-        PLAYLISTS to uiText(R.string.placeholder_playlists),
+        PLAYLISTS to uiText(R.string.playlists_new), // Playlists always offers to create one
         SEARCH to uiText(R.string.search_prompt), // Buscar shows its prompt until something is typed
     )
 

@@ -34,12 +34,16 @@ import com.hachicorp.nezh.library.LibraryNotice
 import com.hachicorp.nezh.library.LyricsReader
 import com.hachicorp.nezh.library.MusicLibrary
 import com.hachicorp.nezh.library.Track
+import com.hachicorp.nezh.library.playlist.PlaylistResult
+import com.hachicorp.nezh.library.playlist.PlaylistStore
+import com.hachicorp.nezh.playback.playPlaylist
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlayerConnection
 import com.hachicorp.nezh.playback.technicalInfo
 import com.hachicorp.nezh.ui.NowPlayingSupport
 import com.hachicorp.nezh.ui.PlayerActions
 import com.hachicorp.nezh.ui.PlayerScreen
+import com.hachicorp.nezh.ui.PlaylistActions
 import com.hachicorp.nezh.ui.SearchSettingsStore
 import com.hachicorp.nezh.ui.SectionStore
 import com.hachicorp.nezh.ui.titleOrUntitled
@@ -85,6 +89,14 @@ class MainActivity : ComponentActivity() {
                         // One confirmation at a time: queueing several tracks must not queue snackbars.
                         snackbarHostState.currentSnackbarData?.dismiss()
                         snackbarHostState.showSnackbar(getString(message, title), duration = SnackbarDuration.Short)
+                    }
+                }
+
+                /** A short notice; a newer one replaces it instead of queueing. */
+                fun notify(text: String) {
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(text, duration = SnackbarDuration.Short)
                     }
                 }
 
@@ -146,6 +158,7 @@ class MainActivity : ComponentActivity() {
                     onSectionsChange = sections::setLayout,
                     onSectionVisited = sections::setLastVisited,
                     onPlayMatchesChange = searchSettings::setPlayMatches,
+                    playlists = playlistActions(::notify),
                 )
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -167,6 +180,66 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    private val playlistStore: PlaylistStore get() = (application as NezhApplication).playlists
+
+    /**
+     * The Playlists actions. Edits run in the application's scope, so leaving a screen or the Activity
+     * does not cancel them (the process dying does: a transaction is then simply not applied); each
+     * gives at most one notice.
+     */
+    private fun playlistActions(notify: (String) -> Unit): PlaylistActions {
+        val appScope = (application as NezhApplication).appScope
+        fun edit(operation: suspend () -> PlaylistResult, onDone: (PlaylistResult) -> Unit = {}) {
+            appScope.launch {
+                val result = operation()
+                if (result == PlaylistResult.Failed) notify(getString(R.string.playlist_change_failed))
+                onDone(result)
+            }
+        }
+        fun added(name: String, count: Int) = notify(resources.getQuantityString(R.plurals.playlist_added, count, count, name))
+        return PlaylistActions(
+            observePlaylists = playlistStore::observePlaylists,
+            observeEntries = playlistStore::observeEntries,
+            onCreate = { name, onCreated ->
+                edit({ playlistStore.create(name) }) { if (it is PlaylistResult.Created) onCreated(it.id) }
+            },
+            onCreateWithTracks = { name, tracks ->
+                edit({ playlistStore.createWithTracks(name, tracks) }) { if (it is PlaylistResult.Created) added(name.trim(), it.added) }
+            },
+            onRename = { id, name -> edit({ playlistStore.rename(id, name) }) },
+            onDelete = { id -> edit({ playlistStore.delete(id) }) },
+            onMovePlaylist = { id, afterId, onRejected ->
+                edit({ playlistStore.movePlaylist(id, afterId) }) { if (it !is PlaylistResult.Done) onRejected() }
+            },
+            onAddTracks = { id, name, tracks ->
+                edit({ playlistStore.addTracks(id, tracks) }) { if (it is PlaylistResult.Done) added(name, it.count) }
+            },
+            onRemoveEntries = { id, entryIds ->
+                edit({ playlistStore.removeEntries(id, entryIds) }) {
+                    if (it is PlaylistResult.Done && it.count > 0) notify(resources.getQuantityString(R.plurals.playlist_removed, it.count, it.count))
+                }
+            },
+            onMoveEntry = { entryId, afterId, onRejected ->
+                edit({ playlistStore.moveEntry(entryId, afterId) }) { if (it !is PlaylistResult.Done) onRejected() }
+            },
+            onPlay = { id, startEntryId -> playPlaylist(id, startEntryId, shuffle = false, notify) },
+            onShuffle = { id -> playPlaylist(id, startEntryId = null, shuffle = true, notify) },
+            onUnavailable = { notify(getString(R.string.playlist_song_unavailable)) },
+        )
+    }
+
+    /** Plays the playlist's available songs (see [playPlaylist]); unavailable ones are counted in one notice. */
+    private fun playPlaylist(id: String, startEntryId: String?, shuffle: Boolean, notify: (String) -> Unit) {
+        lifecycleScope.launch {
+            val entries = playlistStore.entries(id)
+            val queue = playerConnection.playPlaylist(entries, library.state.value.tracksById, startEntryId, shuffle)
+            when {
+                queue.tracks.isEmpty() -> notify(getString(R.string.playlist_nothing_available))
+                queue.skipped > 0 -> notify(resources.getQuantityString(R.plurals.playlist_skipped, queue.skipped, queue.skipped))
             }
         }
     }

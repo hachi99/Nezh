@@ -26,7 +26,43 @@
     <string name="section_playlists">Playlists</string>
     <string name="section_search">Search</string>
     <string name="section_more">More</string>
-    <string name="placeholder_playlists">Your playlists will be here. This section is not available yet.</string>
+
+    <!-- Playlists -->
+    <string name="playlists_new">New playlist</string>
+    <string name="playlists_empty">You have no playlists yet.</string>
+    <string name="playlist_empty">This playlist is empty. Add songs from their menu (⋮) in Music, Search or an album.</string>
+    <string name="playlist_name">Name</string>
+    <string name="playlist_create">Create</string>
+    <string name="playlist_rename_title">Rename playlist</string>
+    <string name="playlist_delete_title">Delete “%1$s”?</string>
+    <string name="playlist_delete_message">Only the playlist is deleted: its songs stay in your library.</string>
+    <string name="playlist_options">Options for %1$s</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_add_to_playlist">Add to playlist</string>
+    <string name="action_remove_from_playlist">Remove from playlist</string>
+    <string name="track_unavailable">Not available</string>
+    <string name="action_select">Select</string>
+    <plurals name="selection_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="playlist_song_unavailable">This song is not available.</string>
+    <string name="playlist_nothing_available">No song of this playlist is available.</string>
+    <string name="playlist_change_failed">The playlist could not be changed.</string>
+    <plurals name="playlist_skipped">
+        <item quantity="one">%1$d unavailable song was skipped.</item>
+        <item quantity="other">%1$d unavailable songs were skipped.</item>
+    </plurals>
+    <plurals name="playlist_added">
+        <item quantity="one">%1$d song added to %2$s.</item>
+        <item quantity="other">%1$d songs added to %2$s.</item>
+    </plurals>
+    <plurals name="playlist_removed">
+        <item quantity="one">%1$d song removed from the playlist.</item>
+        <item quantity="other">%1$d songs removed from the playlist.</item>
+    </plurals>
 
     <!-- Artists, Albums, Genres -->
     <string name="unknown_artist">Unknown artist</string>

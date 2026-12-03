@@ -12,14 +12,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * tracks; it never stores audio and never grants access (SAF permissions remain the authority).
  * Since version 2 it also keeps the last playback session (queue, position, shuffle, repeat), so
  * it can be restored after the process dies or the phone restarts. Since version 3 tracks also
- * keep their album artist, genre, year, and track and disc numbers.
+ * keep their album artist, genre, year, and track and disc numbers. Since version 4 it keeps the
+ * user's playlists.
  */
 @Database(
     entities = [
         FolderEntity::class, TrackEntity::class, FolderTrackEntity::class, ArtworkEntity::class,
         PlaybackSessionEntity::class, PlaybackQueueEntryEntity::class,
+        PlaylistEntity::class, PlaylistEntryEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class NezhDatabase : RoomDatabase() {
@@ -27,6 +29,7 @@ abstract class NezhDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun artworkDao(): ArtworkDao
     abstract fun playbackSessionDao(): PlaybackSessionDao
+    abstract fun playlistDao(): PlaylistDao
 
     companion object {
         const val NAME = "nezh-library.db"
@@ -37,7 +40,7 @@ abstract class NezhDatabase : RoomDatabase() {
             } else {
                 Room.databaseBuilder(context.applicationContext, NezhDatabase::class.java, name)
             }
-            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
         }
 
         /**
@@ -74,6 +77,30 @@ abstract class NezhDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `tracks` ADD COLUMN `trackNumber` INTEGER")
                 db.execSQL("ALTER TABLE `tracks` ADD COLUMN `discNumber` INTEGER")
                 db.execSQL("UPDATE `tracks` SET `metadataState` = ${MetadataState.PENDING} WHERE `metadataState` = ${MetadataState.READ}")
+            }
+        }
+
+        /**
+         * Version 4 adds the playlist tables; nothing else is touched. The SQL is the one Room
+         * exported for version 4 (schemas/4.json), so the migrated database validates.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `playlists` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `position` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_playlists_position` ON `playlists` (`position`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `playlist_entries` (`entryId` TEXT NOT NULL, `playlistId` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, `trackId` TEXT NOT NULL, `titleSnapshot` TEXT NOT NULL, `artistSnapshot` TEXT, " +
+                        "`albumSnapshot` TEXT, `albumOwnerSnapshot` TEXT, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`entryId`), " +
+                        "FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_playlist_entries_playlistId_position` ON `playlist_entries` (`playlistId`, `position`)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_entries_trackId` ON `playlist_entries` (`trackId`)")
             }
         }
     }

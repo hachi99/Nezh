@@ -176,3 +176,49 @@ data class PlaybackQueueEntryEntity(
     /** Its place in the shuffle order, from 0; null when shuffle is off. */
     val shufflePosition: Int?,
 )
+
+/**
+ * A playlist the user made. [position] orders the playlists (unique; see PlaylistPositions); names
+ * may repeat but are never blank.
+ */
+@Entity(tableName = "playlists", indices = [Index(value = ["position"], unique = true)])
+data class PlaylistEntity(
+    /** A UUID. */
+    @PrimaryKey val id: String,
+    val name: String,
+    val position: Long,
+    /** Epoch milliseconds. */
+    val createdAt: Long,
+)
+
+/**
+ * One appearance of a track in a playlist: the same track may appear several times, each entry
+ * with its own [entryId] and [position] (unique within its playlist). No foreign key to
+ * [TrackEntity] on purpose: an entry whose track leaves the library stays, shown as unavailable from
+ * its snapshots, and works again when the same track id comes back.
+ */
+@Entity(
+    tableName = "playlist_entries",
+    foreignKeys = [
+        ForeignKey(entity = PlaylistEntity::class, parentColumns = ["id"], childColumns = ["playlistId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index(value = ["playlistId", "position"], unique = true), Index("trackId")],
+)
+data class PlaylistEntryEntity(
+    /** A UUID. */
+    @PrimaryKey val entryId: String,
+    val playlistId: String,
+    val position: Long,
+    /** The track (TrackIdentity), matched exactly. */
+    val trackId: String,
+    // What the track was when added, shown while it is unavailable. Never updated afterwards.
+    /** Track.title: the tag title, else the file-name title. */
+    val titleSnapshot: String,
+    /** Track.performer. */
+    val artistSnapshot: String?,
+    val albumSnapshot: String?,
+    /** Track.albumOwner (album artist, else artist): with [albumSnapshot], the album's identity. */
+    val albumOwnerSnapshot: String?,
+    /** Epoch milliseconds. */
+    val addedAt: Long,
+)

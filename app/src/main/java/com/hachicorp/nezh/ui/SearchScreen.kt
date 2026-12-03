@@ -74,8 +74,14 @@ internal fun SearchScreen(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     modifier: Modifier = Modifier,
+    onAddToPlaylist: (List<Track>) -> Unit = {},
+    /** False while Now Playing covers it: Back is then Now Playing's. */
+    backEnabled: Boolean = true,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    val selection = rememberSongSelection()
+    // Other results: what was selected may no longer be shown.
+    LaunchedEffect(query) { selection.clear() }
     val tracks = library.tracks
     var results by remember { mutableStateOf<SearchResults?>(null) }
     // Off the main thread: the searchable text once per version of the library, then each query.
@@ -131,12 +137,24 @@ internal fun SearchScreen(
             shown == null -> Unit // searching
             shown.queue.isEmpty() -> EmptyMessage(stringResource(R.string.search_no_results, query.trim()))
             else -> {
-                Text(
-                    text = pluralStringResource(R.plurals.library_track_count, shown.queue.size, shown.queue.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+                if (selection.active) {
+                    SelectionBar(selection, backEnabled) {
+                        SelectionAction(selection, R.string.action_add_to_playlist) {
+                            onAddToPlaylist(selection.chosen(shown.queue) { it.id })
+                            selection.end()
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = pluralStringResource(R.plurals.library_track_count, shown.queue.size, shown.queue.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                        SelectButton(selection)
+                    }
+                }
                 val separator = MaterialTheme.colorScheme.outlineVariant
                 val unknownArtist = stringResource(R.string.unknown_artist)
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -150,13 +168,19 @@ internal fun SearchScreen(
                                 isCurrent = track.id == currentMediaId,
                                 separator = separator,
                                 onClick = {
-                                    if (playMatches) onPlayTracks(shown.queue, groupStart + i) else onPlayTracks(listOf(track), 0)
+                                    when {
+                                        selection.active -> selection.toggle(track.id)
+                                        playMatches -> onPlayTracks(shown.queue, groupStart + i)
+                                        else -> onPlayTracks(listOf(track), 0)
+                                    }
                                 },
                                 menuOpen = menuFor == track.id,
                                 onOpenMenu = { menuFor = track.id },
                                 onCloseMenu = { menuFor = null },
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
+                                onAddToPlaylist = { onAddToPlaylist(listOf(it)) },
+                                selected = if (selection.active) selection.isSelected(track.id) else null,
                             )
                         }
                         first += group.tracks.size

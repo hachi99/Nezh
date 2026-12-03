@@ -11,6 +11,7 @@ import com.hachicorp.nezh.library.SafTreeScanner
 import com.hachicorp.nezh.library.artwork.ArtworkCacheManager
 import com.hachicorp.nezh.library.artwork.ArtworkStore
 import com.hachicorp.nezh.library.db.NezhDatabase
+import com.hachicorp.nezh.library.playlist.PlaylistStore
 import com.hachicorp.nezh.playback.PlaybackSessionStore
 import com.hachicorp.nezh.ui.SearchSettingsStore
 import com.hachicorp.nezh.ui.SectionStore
@@ -55,6 +56,15 @@ class NezhApplication : Application() {
 
     /** The last playback session, saved by PlaybackService so it can be restored after the process dies. */
     internal val playbackSession: PlaybackSessionStore by lazy { PlaybackSessionStore(database, artworkStore.directory) }
+
+    /** The user's playlists. */
+    val playlists: PlaylistStore by lazy { PlaylistStore(database) }
+
+    /**
+     * For operations that must not be cancelled when a screen or the Activity goes away (playlist
+     * edits). It lives as long as the process, no longer.
+     */
+    val appScope: CoroutineScope get() = scope
 
     /** Which sections the bar shows, in what order, and the last one visited; survives Activity recreation. */
     val sections: SectionStore by lazy { SectionStore(this, scope) }

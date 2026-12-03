@@ -109,6 +109,7 @@ internal fun CollectionSection(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     modifier: Modifier = Modifier,
+    onAddToPlaylist: (List<Track>) -> Unit = {},
 ) {
     var stack by rememberSaveable { mutableStateOf(listOf<CollectionPage>()) }
     BackHandler(enabled = backEnabled && stack.isNotEmpty()) { stack = stack.dropLast(1) }
@@ -157,7 +158,7 @@ internal fun CollectionSection(
                     val tracks = if (!page.fromArtist) album?.tracks
                     else collections.artist(page.artist)?.albums?.firstOrNull { it.album === album }?.tracks
                     if (album == null || tracks == null) GoneBack(library, back)
-                    else AlbumPage(album, tracks, currentMediaId, back, onPlayTracks, onShuffleTracks, onPlayNext, onAddToQueue)
+                    else AlbumPage(album, tracks, currentMediaId, back, onPlayTracks, onShuffleTracks, onPlayNext, onAddToQueue, onAddToPlaylist, backEnabled)
                 }
             }
         }
@@ -271,7 +272,7 @@ private fun GenrePage(genre: Genre, onBack: () -> Unit, onShuffle: () -> Unit, o
 /**
  * An album's songs ([tracks]: all of them, or one artist's), alphabetically; grouped by artist when
  * there are several. Tapping a song plays these songs, in the order shown, from it; «Todo
- * aleatorio» plays them in shuffle order.
+ * aleatorio» plays them in shuffle order. «Seleccionar» chooses several to add to a playlist.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -284,16 +285,30 @@ private fun AlbumPage(
     onShuffleTracks: (List<Track>) -> Unit,
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
+    onAddToPlaylist: (List<Track>) -> Unit = {},
+    backEnabled: Boolean = true,
 ) {
     val groups = remember(tracks) { searchGroups(tracks, tracks.indices.toList()) }
     val shown = remember(groups) { groups.flatMap { it.tracks } }
     var menuFor by remember { mutableStateOf<String?>(null) }
     val separator = MaterialTheme.colorScheme.outlineVariant
     val unknownArtist = stringResource(R.string.unknown_artist)
+    val selection = rememberSongSelection()
     Column(Modifier.fillMaxSize()) {
-        PageHeader(album.title ?: stringResource(R.string.unknown_album), albumSubtitle(album, tracks.size, showArtist = true), onBack)
+        if (selection.active) {
+            SelectionBar(selection, backEnabled) {
+                SelectionAction(selection, R.string.action_add_to_playlist) {
+                    onAddToPlaylist(selection.chosen(shown) { it.id })
+                    selection.end()
+                }
+            }
+        } else {
+            PageHeader(album.title ?: stringResource(R.string.unknown_album), albumSubtitle(album, tracks.size, showArtist = true), onBack) {
+                SelectButton(selection)
+            }
+        }
         LazyColumn(Modifier.fillMaxSize()) {
-            item(contentType = "shuffle") { CollectionShuffleRow(separator) { onShuffleTracks(shown) } }
+            item(contentType = "shuffle") { CollectionShuffleRow(separator) { if (!selection.active) onShuffleTracks(shown) } }
             var first = 0
             groups.forEachIndexed { g, group ->
                 val groupStart = first
@@ -303,12 +318,14 @@ private fun AlbumPage(
                         track = track,
                         isCurrent = track.id == currentMediaId,
                         separator = separator,
-                        onClick = { onPlayTracks(shown, groupStart + i) },
+                        onClick = { if (selection.active) selection.toggle(track.id) else onPlayTracks(shown, groupStart + i) },
                         menuOpen = menuFor == track.id,
                         onOpenMenu = { menuFor = track.id },
                         onCloseMenu = { menuFor = null },
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
+                        onAddToPlaylist = { onAddToPlaylist(listOf(it)) },
+                        selected = if (selection.active) selection.isSelected(track.id) else null,
                     )
                 }
                 first += group.tracks.size
@@ -317,9 +334,9 @@ private fun AlbumPage(
     }
 }
 
-/** The page's title (an artist, a genre, an album) under the section's title, with the way back. */
+/** The page's title (an artist, a genre, an album) under the section's title, with the way back and an optional [action]. */
 @Composable
-private fun PageHeader(title: String, subtitle: String?, onBack: () -> Unit) {
+internal fun PageHeader(title: String, subtitle: String?, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth().height(SongRowHeight).padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -346,6 +363,7 @@ private fun PageHeader(title: String, subtitle: String?, onBack: () -> Unit) {
                 )
             }
         }
+        action?.invoke()
     }
 }
 
@@ -353,7 +371,7 @@ private fun PageHeader(title: String, subtitle: String?, onBack: () -> Unit) {
 
 /** «Todo aleatorio»: Música's «Aleatorio» row, for the songs of what is shown. */
 @Composable
-private fun CollectionShuffleRow(separator: Color, onClick: () -> Unit) {
+internal fun CollectionShuffleRow(separator: Color, onClick: () -> Unit) {
     ShuffleAllRow(
         separator = separator,
         onClick = onClick,
@@ -390,8 +408,33 @@ private fun NameRow(name: String, separator: Color, onClick: () -> Unit) {
 /** An album, shaped like a song row: its cover, its name, and artist · year · songs below. */
 @Composable
 private fun AlbumRow(album: Album, songCount: Int, showArtist: Boolean, separator: Color, onClick: () -> Unit) {
+    CoverRow(
+        title = album.title ?: stringResource(R.string.unknown_album),
+        subtitle = albumSubtitle(album, songCount, showArtist),
+        separator = separator,
+        onClick = onClick,
+    ) {
+        ArtworkImage(artworkUri = album.artworkUri, size = SongRowHeight)
+    }
+}
+
+/**
+ * A collection shaped like a song row (Álbumes, Playlists): [thumbnail] filling the row's height at
+ * the left edge, the [title] (bold) over the [subtitle], an optional [trailing] control, a hairline
+ * separator and room for the alphabet index.
+ */
+@Composable
+internal fun CoverRow(
+    title: String,
+    subtitle: String?,
+    separator: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    thumbnail: @Composable () -> Unit,
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(SongRowHeight)
             .clickable(onClick = onClick)
@@ -402,23 +445,26 @@ private fun AlbumRow(album: Album, songCount: Int, showArtist: Boolean, separato
             .padding(end = IndexWidth),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ArtworkImage(artworkUri = album.artworkUri, size = SongRowHeight)
+        thumbnail()
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(
-                text = album.title ?: stringResource(R.string.unknown_album),
+                text = title,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = albumSubtitle(album, songCount, showArtist),
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        trailing?.invoke()
     }
 }
 
