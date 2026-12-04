@@ -189,6 +189,10 @@ data class PlaylistEntity(
     val position: Long,
     /** Epoch milliseconds. */
     val createdAt: Long,
+    /** The user's description, if any (version 5; not edited yet). */
+    val description: String? = null,
+    /** The file name of its own cover, if any (version 5; no cover is stored yet). */
+    val coverFile: String? = null,
 )
 
 /**

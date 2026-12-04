@@ -5,11 +5,17 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -20,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hachicorp.nezh.R
@@ -32,6 +39,7 @@ import com.hachicorp.nezh.library.Track
 import com.hachicorp.nezh.library.db.NezhDatabase
 import com.hachicorp.nezh.library.playlist.PlaylistResult
 import com.hachicorp.nezh.library.playlist.PlaylistStore
+import com.hachicorp.nezh.library.playlist.testCoverFiles
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlaybackUiState
 import com.hachicorp.nezh.ui.theme.NezhTheme
@@ -64,7 +72,7 @@ class PlaylistScreensUiTest {
     @Before
     fun open() {
         db = NezhDatabase.open(instrumentation.targetContext, name = null)
-        store = PlaylistStore(db)
+        store = PlaylistStore(db, testCoverFiles())
     }
 
     /** The screen goes first: its Room flows must not query a closed database. */
@@ -106,6 +114,7 @@ class PlaylistScreensUiTest {
             onCreate = { name, onCreated -> edit({ store.create(name) }) { if (it is PlaylistResult.Created) onCreated(it.id) } },
             onCreateWithTracks = { name, tracks -> edit({ store.createWithTracks(name, tracks) }) { notices += "added ${(it as PlaylistResult.Created).added} to $name" } },
             onRename = { id, name -> edit({ store.rename(id, name) }) },
+            onSetDescription = { id, description -> edit({ store.setDescription(id, description) }) },
             onDelete = { id -> edit({ store.delete(id) }) },
             onMovePlaylist = { id, after, onRejected -> edit({ store.movePlaylist(id, after) }) { if (it !is PlaylistResult.Done) onRejected() } },
             onAddTracks = { id, name, tracks -> edit({ store.addTracks(id, tracks) }) { notices += "added ${(it as PlaylistResult.Done).count} to $name" } },
@@ -199,6 +208,179 @@ class PlaylistScreensUiTest {
         compose.onNode(hasSetTextAction()).performTextReplacement("First again")
         tap(uiText(R.string.action_save))
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("First again")).fetchSemanticsNodes().size == 2 }
+    }
+
+    // --- A playlist's identity: its name and description, edited from its page ------------------------------
+
+    private val addDescription get() = uiText(R.string.playlist_add_description)
+    private val editDescription get() = uiText(R.string.playlist_edit_description)
+    private fun description(name: String) = db.playlistDao().playlist(playlistId(name))!!.description
+    private fun describe(id: String, text: String) = runBlocking { store.setDescription(id, text) }
+    private fun field() = compose.onNode(hasSetTextAction())
+
+    private fun openPlaylist(name: String) {
+        show()
+        tab(R.string.section_playlists)
+        waitFor(name)
+        tap(name)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription(uiText(R.string.action_back))).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun clickLabel(label: String) = SemanticsMatcher("click label «$label»") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
+
+    @Test
+    fun tappingTheTitleRenamesThePlaylistInItsPageAndInTheList() {
+        seed("Road")
+        openPlaylist("Road")
+        tap("Road")
+        waitFor(uiText(R.string.playlist_rename_title))
+        field().performTextReplacement("Night drive")
+        tap(uiText(R.string.action_save))
+        waitFor("Night drive")
+        assertEquals("Night drive", db.playlistDao().playlist(playlistId("Night drive"))!!.name)
+        back()
+        waitFor(uiText(R.string.playlists_new))
+        assertTrue(shown("Night drive"))
+        assertTrue(!shown("Road"))
+    }
+
+    @Test
+    fun withoutADescriptionTheHintOpensTheDialogAndTheTextIsSavedTrimmed() {
+        seed("Mix")
+        openPlaylist("Mix")
+        waitFor(addDescription)
+        tap(addDescription)
+        waitFor(editDescription)
+        type("  Para el camino\nde noche \n ")
+        tap(uiText(R.string.action_save))
+        waitFor("Para el camino\nde noche")
+        assertEquals("Para el camino\nde noche", description("Mix"))
+        assertTrue("the hint is gone", !shown(addDescription))
+    }
+
+    @Test
+    fun tappingTheDescriptionEditsItAndABlankOneRemovesIt() {
+        describe(seed("Mix"), "Antes")
+        openPlaylist("Mix")
+        waitFor("Antes")
+        tap("Antes")
+        waitFor(editDescription)
+        field().assert(hasText("Antes"))
+        field().performTextReplacement("  \n ")
+        tap(uiText(R.string.action_save))
+        waitFor(addDescription)
+        assertEquals(null, description("Mix"))
+    }
+
+    @Test
+    fun cancellingChangesNeitherTheNameNorTheDescription() {
+        describe(seed("Mix"), "Antes")
+        openPlaylist("Mix")
+        waitFor("Antes")
+        tap("Antes")
+        field().performTextReplacement("Otra")
+        tap(uiText(R.string.action_cancel))
+        waitUntilGone(editDescription)
+        tap("Mix")
+        field().performTextReplacement("Otro nombre")
+        tap(uiText(R.string.action_cancel))
+        waitUntilGone(uiText(R.string.playlist_rename_title))
+        compose.waitForIdle()
+        assertTrue(shown("Antes") && shown("Mix"))
+        assertEquals("Antes", description("Mix"))
+        assertEquals("Mix", db.playlistDao().playlist(playlistId("Mix"))!!.name)
+    }
+
+    @Test
+    fun aDescriptionStopsAtThreeHundredCharacters() {
+        seed("Mix")
+        openPlaylist("Mix")
+        waitFor(addDescription)
+        tap(addDescription)
+        type("a".repeat(350))
+        field().assert(hasText("a".repeat(300)))
+        assertTrue("the limit is shown", shown(uiText(R.string.playlist_description_counter, 300, 300)))
+        tap(uiText(R.string.action_save))
+        waitUntilGone(editDescription)
+        compose.waitUntil(5_000) { description("Mix") != null }
+        assertEquals(300, description("Mix")!!.length)
+    }
+
+    @Test
+    fun theNameAndDescriptionSayWhatATapDoes() {
+        seed("Mix")
+        describe(seed("Other"), "Desc")
+        openPlaylist("Mix")
+        waitFor(addDescription)
+        compose.onNode(hasText("Mix") and clickLabel(uiText(R.string.action_rename))).assertExists()
+        compose.onNode(hasText(addDescription) and clickLabel(editDescription)).assertExists()
+        back()
+        waitFor("Other")
+        tap("Other")
+        waitFor("Desc")
+        compose.onNode(hasText("Desc") and clickLabel(editDescription)).assertExists()
+    }
+
+    private fun dp(px: Float) = with(compose.density) { px.toDp().value }
+    /** The area that edits [text] (the node with that click label). */
+    private fun tapArea(text: String, label: String) = compose.onNode(hasText(text) and clickLabel(label)).fetchSemanticsNode().boundsInRoot
+    /** Where [text] itself is drawn. */
+    private fun textBounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    /**
+     * A one-line name over a one-line description (or the hint): the tightest case. Each tap area is
+     * at least 48 dp tall where it is the one hit (the name's lies over the top of the description's),
+     * and the texts are where they were: the description 4 dp under the name.
+     */
+    private fun assertTapAreas(name: String, description: String) {
+        val title = tapArea(name, uiText(R.string.action_rename))
+        val secondary = tapArea(description, editDescription)
+        assertTrue("name: ${dp(title.height)}", dp(title.height) >= 48f)
+        val secondaryHit = secondary.bottom - maxOf(secondary.top, title.bottom)
+        assertTrue("description: ${dp(secondaryHit)}", dp(secondaryHit) >= 48f)
+        assertEquals("the texts do not move", 4f, dp(textBounds(description).top - textBounds(name).bottom), 0.5f)
+    }
+
+    @Test
+    fun theNameAndDescriptionAreAtLeast48DpTallToTapWithoutMoving() {
+        seed("Mix")
+        describe(seed("Other"), "Desc")
+        openPlaylist("Mix")
+        waitFor(addDescription)
+        assertTapAreas("Mix", addDescription)
+        back()
+        waitFor("Other")
+        tap("Other")
+        waitFor("Desc")
+        assertTapAreas("Other", "Desc")
+        // A tap at the very top of the header (its padding, above the name) renames.
+        compose.onNode(hasText("Other") and clickLabel(uiText(R.string.action_rename))).performTouchInput { click(Offset(centerX, 1f)) }
+        waitFor(uiText(R.string.playlist_rename_title))
+    }
+
+    @Test
+    fun inSelectionModeTheNameAndDescriptionAreNotEditable() {
+        describe(seed("Mix", alpha), "Desc")
+        openPlaylist("Mix")
+        waitFor("Alpha")
+        select()
+        waitFor(selectedCount(0))
+        compose.onNodeWithText("Mix").assertHasNoClickAction()
+        compose.onNodeWithText("Desc").assertHasNoClickAction()
+        back()
+        waitUntilGone(selectedCount(0))
+        compose.onNodeWithText("Mix").assertHasClickAction()
+        compose.onNodeWithText("Desc").assertHasClickAction()
+    }
+
+    @Test
+    fun inSelectionModeThereIsNoHintToAddADescription() {
+        seed("Mix", alpha)
+        openPlaylist("Mix")
+        waitFor(addDescription)
+        select()
+        waitFor(selectedCount(0))
+        assertTrue(!shown(addDescription))
     }
 
     @Test

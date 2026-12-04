@@ -244,6 +244,9 @@ internal fun LetterHeader(label: String) {
  *
  * In a list's selection mode ([selected] not null) the row is a checkbox: [onClick] toggles it, and
  * there is no menu.
+ *
+ * Without [showCover] (an album's page, whose header already shows the cover) the text starts at
+ * the row's edge, as a name row's does.
  */
 @Composable
 internal fun SongRow(
@@ -262,6 +265,7 @@ internal fun SongRow(
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onAddToPlaylist: ((Track) -> Unit)? = null,
     selected: Boolean? = null,
+    showCover: Boolean = true,
 ) {
     val nowPlaying = if (isCurrent) stringResource(R.string.now_playing_indicator) else null
     val unavailable = if (available) null else stringResource(R.string.track_unavailable)
@@ -287,8 +291,8 @@ internal fun SongRow(
             .alpha(if (available) 1f else UNAVAILABLE_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ArtworkImage(artworkUri = track.artworkUri, size = SongRowHeight)
-        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+        if (showCover) ArtworkImage(artworkUri = track.artworkUri, size = SongRowHeight)
+        Column(modifier = Modifier.weight(1f).padding(start = if (showCover) 10.dp else 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isCurrent) {
                     Icon(

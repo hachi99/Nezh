@@ -11,6 +11,8 @@ composeBom = "2026.02.01"
 media3 = "1.11.1"
 # Same version Media3 1.11.1 already brings in; declared because Nezh uses Futures/ListenableFuture directly.
 guava = "33.3.1-android"
+# Same version Media3 1.11.1 already brings in; declared because Nezh reads EXIF orientation directly (playlist covers).
+exifinterface = "1.3.6"
 room = "2.8.5"
 # KSP 2.3.x is independent of the Kotlin version and supports AGP 9 built-in Kotlin (2.3.1+).
 ksp = "2.3.14"
@@ -33,6 +35,7 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
+androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 

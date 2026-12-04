@@ -303,11 +303,16 @@ private fun AlbumPage(
                 }
             }
         } else {
-            PageHeader(album.title ?: stringResource(R.string.unknown_album), albumSubtitle(album, tracks.size, showArtist = true), onBack) {
-                SelectButton(selection)
-            }
+            PageHeader(title = null, subtitle = null, onBack) { SelectButton(selection) }
         }
+        val title = album.title ?: stringResource(R.string.unknown_album)
+        val artist = album.artist ?: stringResource(R.string.unknown_artist)
+        val metadata = listOfNotNull(album.year?.toString(), pluralStringResource(R.plurals.library_track_count, tracks.size, tracks.size)).joinToString(" · ")
         LazyColumn(Modifier.fillMaxSize()) {
+            // Read only: an album's identity is its tags.
+            item(key = "header", contentType = "header") {
+                DetailHeader(title, secondary = artist, metadata = metadata) { side -> ArtworkImage(album.artworkUri, side) }
+            }
             item(contentType = "shuffle") { CollectionShuffleRow(separator) { if (!selection.active) onShuffleTracks(shown) } }
             var first = 0
             groups.forEachIndexed { g, group ->
@@ -326,6 +331,8 @@ private fun AlbumPage(
                         onAddToQueue = onAddToQueue,
                         onAddToPlaylist = { onAddToPlaylist(listOf(it)) },
                         selected = if (selection.active) selection.isSelected(track.id) else null,
+                        // The header above already shows the album's cover.
+                        showCover = false,
                     )
                 }
                 first += group.tracks.size
@@ -334,9 +341,13 @@ private fun AlbumPage(
     }
 }
 
-/** The page's title (an artist, a genre, an album) under the section's title, with the way back and an optional [action]. */
+/**
+ * The page's bar under the section's title: the way back, the page's [title] (an artist, a genre)
+ * and an optional [action]. Without a title (album and playlist pages: their DetailHeader shows it)
+ * it is the bar alone.
+ */
 @Composable
-internal fun PageHeader(title: String, subtitle: String?, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
+internal fun PageHeader(title: String?, subtitle: String?, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth().height(SongRowHeight).padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -345,14 +356,16 @@ internal fun PageHeader(title: String, subtitle: String?, onBack: () -> Unit, ac
             Icon(painterResource(R.drawable.ic_chevron_left), stringResource(R.string.action_back))
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
+            if (title != null) {
+                Text(
+                    text = title,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
             if (subtitle != null) {
                 Text(
                     text = subtitle,

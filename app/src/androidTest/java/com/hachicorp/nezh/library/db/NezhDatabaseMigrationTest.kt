@@ -117,7 +117,7 @@ class NezhDatabaseMigrationTest {
             // And the library DAOs read the migrated data as before.
             assertEquals("Canción A", db.trackDao().getTrack("p::Music/a.mp3")?.title)
             assertEquals(2, db.folderDao().getAll().size)
-            assertEquals(4L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(5L, db.rows("PRAGMA user_version").single().single())
         } finally {
             db.close()
         }
@@ -152,7 +152,7 @@ class NezhDatabaseMigrationTest {
         createVersion2WithData()
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(4L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(5L, db.rows("PRAGMA user_version").single().single())
             assertEquals(
                 listOf(
                     // Was READ (1): PENDING (0) now, with its title, artist, album, cover... kept.
@@ -225,7 +225,7 @@ class NezhDatabaseMigrationTest {
         assertEquals("the version 3 file has data in every table", true, before.values.all { it.isNotEmpty() })
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(4L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(5L, db.rows("PRAGMA user_version").single().single())
             before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT * FROM $table ORDER BY 1")) }
             assertEquals(emptyList<Any>(), db.rows("SELECT * FROM playlists"))
             assertEquals(emptyList<Any>(), db.rows("SELECT * FROM playlist_entries"))
@@ -247,6 +247,67 @@ class NezhDatabaseMigrationTest {
                 dao.insertPlaylist(PlaylistEntity(id = "other", name = "Mix", position = 0, createdAt = 5))
             }
             dao.deletePlaylist("pl")
+            assertEquals("cascade", emptyList<Any>(), db.rows("SELECT * FROM playlist_entries"))
+        } finally {
+            db.close()
+        }
+    }
+
+    /** schemas/4.json on top of version 3: the playlist tables and Room's identity for version 4. */
+    private val version4Additions = buildList {
+        add("CREATE TABLE IF NOT EXISTS `playlists` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        add("CREATE UNIQUE INDEX IF NOT EXISTS `index_playlists_position` ON `playlists` (`position`)")
+        add("CREATE TABLE IF NOT EXISTS `playlist_entries` (`entryId` TEXT NOT NULL, `playlistId` TEXT NOT NULL, `position` INTEGER NOT NULL, `trackId` TEXT NOT NULL, `titleSnapshot` TEXT NOT NULL, `artistSnapshot` TEXT, `albumSnapshot` TEXT, `albumOwnerSnapshot` TEXT, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`entryId`), FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        add("CREATE UNIQUE INDEX IF NOT EXISTS `index_playlist_entries_playlistId_position` ON `playlist_entries` (`playlistId`, `position`)")
+        add("CREATE INDEX IF NOT EXISTS `index_playlist_entries_trackId` ON `playlist_entries` (`trackId`)")
+        add("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1480de2ffdf830130b10dfcb66892845')")
+    }
+
+    private fun createVersion4WithData() {
+        createVersion3WithData()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            version4Additions.forEach(db::execSQL)
+            db.execSQL("INSERT INTO playlists VALUES ('pa', 'Viaje', -1024, 111)")
+            db.execSQL("INSERT INTO playlists VALUES ('pb', 'Mix', 2048, 222)")
+            db.execSQL("INSERT INTO playlist_entries VALUES ('e1', 'pa', 0, 'p::Music/a.mp3', 'Canción A', 'Artista', 'Álbum', 'Varios', 7)")
+            db.execSQL("INSERT INTO playlist_entries VALUES ('e2', 'pa', 1024, 'p::gone.mp3', 'Ida', NULL, NULL, NULL, 8)")
+            db.version = 4
+        }
+    }
+
+    /**
+     * Version 4 → 5 adds a playlist's description and cover file, both empty for the playlists that
+     * existed: their ids, names, positions and dates, their entries and every other table are
+     * unchanged; indices and the cascade still hold, and both fields can be written and read.
+     */
+    @Test
+    fun version5AddsAnEmptyDescriptionAndCoverToEachPlaylistAndChangesNothingElse() {
+        createVersion4WithData()
+        val tables = existingTables + "playlist_entries"
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+            tables.associateWith { table -> raw.rawQuery("SELECT * FROM $table ORDER BY 1", null).use(::rowsOf) }
+        }
+        assertEquals("the version 4 file has data in every table", true, before.values.all { it.isNotEmpty() })
+        val db = NezhDatabase.open(context, name)
+        try {
+            assertEquals(5L, db.rows("PRAGMA user_version").single().single())
+            before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT * FROM $table ORDER BY 1")) }
+            assertEquals(
+                listOf(listOf("pa", "Viaje", -1024L, 111L, null, null), listOf("pb", "Mix", 2048L, 222L, null, null)),
+                db.rows("SELECT id, name, position, createdAt, description, coverFile FROM playlists ORDER BY position"),
+            )
+
+            val dao = db.playlistDao()
+            assertEquals(PlaylistEntity("pa", "Viaje", -1024, 111, description = null, coverFile = null), dao.playlist("pa"))
+            val bare = PlaylistEntity("pc", "Nueva", 4096, 333)
+            val full = PlaylistEntity("pd", "Con todo", 8192, 444, description = "Para el camino", coverFile = "0f3a.jpg")
+            dao.insertPlaylist(bare)
+            dao.insertPlaylist(full)
+            assertEquals(bare, dao.playlist("pc"))
+            assertEquals(full, dao.playlist("pd"))
+            // The unique position and the cascade are those of version 4.
+            assertThrows(SQLiteConstraintException::class.java) { dao.insertPlaylist(PlaylistEntity("pe", "Mix", 2048, 5)) }
+            dao.deletePlaylist("pa")
             assertEquals("cascade", emptyList<Any>(), db.rows("SELECT * FROM playlist_entries"))
         } finally {
             db.close()

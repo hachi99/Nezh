@@ -11,6 +11,7 @@ import com.hachicorp.nezh.library.SafTreeScanner
 import com.hachicorp.nezh.library.artwork.ArtworkCacheManager
 import com.hachicorp.nezh.library.artwork.ArtworkStore
 import com.hachicorp.nezh.library.db.NezhDatabase
+import com.hachicorp.nezh.library.playlist.PlaylistCoverProcessor
 import com.hachicorp.nezh.library.playlist.PlaylistStore
 import com.hachicorp.nezh.playback.PlaybackSessionStore
 import com.hachicorp.nezh.ui.SearchSettingsStore
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** Creates the app-wide objects on first use (manual wiring, no DI framework). */
@@ -57,8 +59,17 @@ class NezhApplication : Application() {
     /** The last playback session, saved by PlaybackService so it can be restored after the process dies. */
     internal val playbackSession: PlaybackSessionStore by lazy { PlaybackSessionStore(database, artworkStore.directory) }
 
-    /** The user's playlists. */
-    val playlists: PlaylistStore by lazy { PlaylistStore(database) }
+    /**
+     * The user's playlists. Their own covers live in filesDir/playlist-covers, apart from the music
+     * artwork (filesDir/artwork) and its cleanup; leftovers of an interrupted cover change are removed
+     * once per process.
+     */
+    val playlists: PlaylistStore by lazy {
+        PlaylistStore(database, ArtworkStore(File(filesDir, "playlist-covers"))).also { store -> scope.launch { store.sweepCovers() } }
+    }
+
+    /** Makes picked images into playlist covers. */
+    val playlistCovers: PlaylistCoverProcessor by lazy { PlaylistCoverProcessor() }
 
     /**
      * For operations that must not be cancelled when a screen or the Activity goes away (playlist

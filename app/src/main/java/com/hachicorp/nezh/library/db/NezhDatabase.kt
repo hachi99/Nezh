@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Since version 2 it also keeps the last playback session (queue, position, shuffle, repeat), so
  * it can be restored after the process dies or the phone restarts. Since version 3 tracks also
  * keep their album artist, genre, year, and track and disc numbers. Since version 4 it keeps the
- * user's playlists.
+ * user's playlists, and since version 5 a playlist's description and cover file.
  */
 @Database(
     entities = [
@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaybackSessionEntity::class, PlaybackQueueEntryEntity::class,
         PlaylistEntity::class, PlaylistEntryEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class NezhDatabase : RoomDatabase() {
@@ -40,7 +40,7 @@ abstract class NezhDatabase : RoomDatabase() {
             } else {
                 Room.databaseBuilder(context.applicationContext, NezhDatabase::class.java, name)
             }
-            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
         }
 
         /**
@@ -101,6 +101,17 @@ abstract class NezhDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS `index_playlist_entries_playlistId_position` ON `playlist_entries` (`playlistId`, `position`)"
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_entries_trackId` ON `playlist_entries` (`trackId`)")
+            }
+        }
+
+        /**
+         * Version 5 adds a playlist's description and cover file, both null for the playlists that
+         * existed; nothing else is touched (no table is rebuilt).
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `playlists` ADD COLUMN `description` TEXT")
+                db.execSQL("ALTER TABLE `playlists` ADD COLUMN `coverFile` TEXT")
             }
         }
     }

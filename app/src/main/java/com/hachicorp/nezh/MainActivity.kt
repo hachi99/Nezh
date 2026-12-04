@@ -34,6 +34,7 @@ import com.hachicorp.nezh.library.LibraryNotice
 import com.hachicorp.nezh.library.LyricsReader
 import com.hachicorp.nezh.library.MusicLibrary
 import com.hachicorp.nezh.library.Track
+import com.hachicorp.nezh.library.playlist.CoverImage
 import com.hachicorp.nezh.library.playlist.PlaylistResult
 import com.hachicorp.nezh.library.playlist.PlaylistStore
 import com.hachicorp.nezh.playback.playPlaylist
@@ -211,6 +212,7 @@ class MainActivity : ComponentActivity() {
                 edit({ playlistStore.createWithTracks(name, tracks) }) { if (it is PlaylistResult.Created) added(name.trim(), it.added) }
             },
             onRename = { id, name -> edit({ playlistStore.rename(id, name) }) },
+            onSetDescription = { id, description -> edit({ playlistStore.setDescription(id, description) }) },
             onDelete = { id -> edit({ playlistStore.delete(id) }) },
             onMovePlaylist = { id, afterId, onRejected ->
                 edit({ playlistStore.movePlaylist(id, afterId) }) { if (it !is PlaylistResult.Done) onRejected() }
@@ -229,6 +231,18 @@ class MainActivity : ComponentActivity() {
             onPlay = { id, startEntryId -> playPlaylist(id, startEntryId, shuffle = false, notify) },
             onShuffle = { id -> playPlaylist(id, startEntryId = null, shuffle = true, notify) },
             onUnavailable = { notify(getString(R.string.playlist_song_unavailable)) },
+            onSetCover = { id, image ->
+                appScope.launch {
+                    val covers = (application as NezhApplication).playlistCovers
+                    when (val made = withContext(Dispatchers.Default) { covers.process { contentResolver.openInputStream(image) } }) {
+                        is CoverImage.Ready -> edit({ playlistStore.setCover(id, made.cover) })
+                        CoverImage.TooLarge -> notify(getString(R.string.playlist_cover_too_large))
+                        CoverImage.Unusable -> notify(getString(R.string.playlist_cover_unusable))
+                    }
+                }
+            },
+            onRemoveCover = { id -> edit({ playlistStore.setCover(id, null) }) },
+            coverUri = { file -> Uri.fromFile(playlistStore.coverFile(file)).toString() },
         )
     }
 

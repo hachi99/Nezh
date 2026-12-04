@@ -148,7 +148,8 @@ class CollectionScreensUiTest {
         waitFor("A Night at the Opera")
         tap("A Night at the Opera")
         waitFor("Love of My Life")
-        assertTrue("one artist: no header", !shown("Queen"))
+        // The album's artist is in its identity block; a group header would be a second «Queen».
+        assertEquals("one artist: no header", 1, compose.onAllNodes(hasText("Queen")).fetchSemanticsNodes().size)
         tap("Love of My Life")
         assertEquals(listOf(listOf("Bohemian Rhapsody", "Love of My Life") to 1), played)
     }

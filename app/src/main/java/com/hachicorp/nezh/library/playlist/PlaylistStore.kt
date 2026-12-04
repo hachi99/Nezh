@@ -2,6 +2,7 @@ package com.hachicorp.nezh.library.playlist
 
 import android.util.Log
 import com.hachicorp.nezh.library.Track
+import com.hachicorp.nezh.library.artwork.ArtworkStore
 import com.hachicorp.nezh.library.db.NezhDatabase
 import com.hachicorp.nezh.library.db.PlaylistEntity
 import com.hachicorp.nezh.library.db.PlaylistEntryEntity
@@ -12,6 +13,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Callable
 
@@ -26,6 +29,8 @@ sealed interface PlaylistResult {
     /** An id no longer exists (or is not in that playlist): nothing was changed. */
     data object Stale : PlaylistResult
     data object InvalidName : PlaylistResult
+    /** A description longer than [MAX_DESCRIPTION_LENGTH]: nothing was changed. */
+    data object TooLong : PlaylistResult
     /** The database refused it (logged): nothing was changed. */
     data object Failed : PlaylistResult
 }
@@ -38,9 +43,13 @@ sealed interface PlaylistResult {
  *
  * Callers should run operations in a scope that outlives the screen (the application's), so closing
  * a screen does not cancel them; if the process dies meanwhile, the transaction is simply not applied.
+ *
+ * It also owns the playlists' own covers: the files in [coverFiles] (written atomically, named by
+ * their content), kept in step with `coverFile` under the same lock (see [setCover], [sweepCovers]).
  */
 class PlaylistStore(
     private val db: NezhDatabase,
+    private val coverFiles: ArtworkStore,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val dao = db.playlistDao()
@@ -73,10 +82,78 @@ class PlaylistStore(
         return write { if (dao.rename(id, clean) == 0) PlaylistResult.Stale else PlaylistResult.Done(1) }
     }
 
-    /** Deletes a playlist and its entries; never the songs' files. */
-    suspend fun delete(id: String): PlaylistResult = write {
-        dao.deleteAllEntries(id)
-        if (dao.deletePlaylist(id) == 0) PlaylistResult.Stale else PlaylistResult.Done(1)
+    /** Sets the playlist's description, as [playlistDescription] makes it (blank: none). */
+    suspend fun setDescription(id: String, description: String): PlaylistResult {
+        val clean = playlistDescription(description)
+        if (clean != null && clean.length > MAX_DESCRIPTION_LENGTH) return PlaylistResult.TooLong
+        return write { if (dao.setDescription(id, clean) == 0) PlaylistResult.Stale else PlaylistResult.Done(1) }
+    }
+
+    /** Deletes a playlist and its entries, and its cover's file if no other playlist uses it; never the songs' files. */
+    suspend fun delete(id: String): PlaylistResult = locked {
+        var cover: String? = null
+        val result = transaction {
+            cover = dao.playlist(id)?.coverFile
+            dao.deleteAllEntries(id)
+            if (dao.deletePlaylist(id) == 0) PlaylistResult.Stale else PlaylistResult.Done(1)
+        }
+        if (result is PlaylistResult.Done) cover?.let(::deleteIfUnused)
+        result
+    }
+
+    /** Where the cover file [fileName] (a playlist's `coverFile`) is. */
+    fun coverFile(fileName: String): File = coverFiles.fileFor(fileName)
+
+    /**
+     * Sets playlist [id]'s own cover ([PlaylistCoverProcessor] made it), or removes it (null).
+     * - The new file is stored first (or reused: the same content has the same name), then Room points
+     *   at it: until then, and if anything fails, the previous cover stays.
+     * - Then the previous file is deleted if no playlist uses it any more; so is the new one if Room
+     *   did not take it (failed, or the playlist is gone).
+     */
+    suspend fun setCover(id: String, cover: PlaylistCover?): PlaylistResult = locked {
+        val name = cover?.fileName
+        if (cover != null && !coverFiles.exists(cover.fileName)) {
+            try {
+                coverFiles.write(cover.fileName, cover.bytes)
+            } catch (e: IOException) {
+                Log.e(TAG, "Playlist cover could not be stored; nothing was changed", e)
+                return@locked PlaylistResult.Failed
+            }
+        }
+        var previous: String? = null
+        val result = transaction {
+            val playlist = dao.playlist(id) ?: return@transaction PlaylistResult.Stale
+            previous = playlist.coverFile
+            if (previous == name) return@transaction PlaylistResult.Unchanged
+            dao.setCover(id, name)
+            PlaylistResult.Done(1)
+        }
+        if (result is PlaylistResult.Done) previous?.let(::deleteIfUnused) else name?.let(::deleteIfUnused)
+        result
+    }
+
+    /**
+     * Removes what an interrupted cover change may have left: temporary files, and files no playlist
+     * uses (written, but the process died before Room took them). Returns how many were removed.
+     */
+    suspend fun sweepCovers(): Int = locked {
+        try {
+            val used = dao.coverFiles().toSet()
+            coverFiles.deleteTemporaryFiles() + coverFiles.listFileNames().count { it !in used && coverFiles.delete(it) }
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "Playlist covers could not be checked", e)
+            0
+        }
+    }
+
+    /** Deletes cover file [name] unless a playlist uses it. Inside [locked]; a failure leaves it to [sweepCovers]. */
+    private fun deleteIfUnused(name: String) {
+        try {
+            if (dao.coverUses(name) == 0) coverFiles.delete(name)
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "Unused playlist cover not deleted yet", e)
+        }
     }
 
     /** Moves playlist [id] right after [afterId]; null: to the start. */
@@ -112,15 +189,17 @@ class PlaylistStore(
     }
 
     /** One operation: serialized, off the main thread, in one transaction; refused by the database = nothing changed. */
-    private suspend fun write(block: () -> PlaylistResult): PlaylistResult = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            try {
-                db.runInTransaction(Callable { block() })
-            } catch (e: RuntimeException) {
-                Log.e(TAG, "Playlist operation failed; nothing was changed", e)
-                PlaylistResult.Failed
-            }
-        }
+    private suspend fun write(block: () -> PlaylistResult): PlaylistResult = locked { transaction(block) }
+
+    /** Serialized with every other operation, off the main thread. */
+    private suspend fun <T> locked(block: () -> T): T = mutex.withLock { withContext(Dispatchers.IO) { block() } }
+
+    /** [block] in one transaction; refused by the database = nothing changed. */
+    private fun transaction(block: () -> PlaylistResult): PlaylistResult = try {
+        db.runInTransaction(Callable { block() })
+    } catch (e: RuntimeException) {
+        Log.e(TAG, "Playlist operation failed; nothing was changed", e)
+        PlaylistResult.Failed
     }
 
     // --- Positions (see PlaylistPositions); inside the operation's transaction ---------------------------

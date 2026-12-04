@@ -36,17 +36,25 @@ import java.io.File
  * - One drawing node, no clipping layer: cheap enough for fast scrolling through long lists.
  * - Shows a plain placeholder while loading, when the track has no cover, or if the file is gone
  *   (evicted); the library then reports the cover again once it is regenerated.
+ * - With a [fallback], a cover that cannot be loaded (its file is gone or does not decode) shows
+ *   that instead of the placeholder.
  */
 @Composable
-internal fun ArtworkImage(artworkUri: String?, size: Dp, modifier: Modifier = Modifier) {
+internal fun ArtworkImage(artworkUri: String?, size: Dp, modifier: Modifier = Modifier, fallback: (@Composable () -> Unit)? = null) {
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val key = artworkUri?.let { "$it@$sizePx" }
     val image = remember(key) { mutableStateOf(key?.let(Thumbnails::get)) }
+    val failed = remember(key) { mutableStateOf(false) }
     if (artworkUri != null && key != null && image.value == null) {
         LaunchedEffect(key) {
             image.value = withContext(Thumbnails.decoding) { Thumbnails.decode(artworkUri, sizePx) }
                 ?.also { Thumbnails.put(key, it) }
+            failed.value = image.value == null
         }
+    }
+    if (fallback != null && failed.value) {
+        fallback()
+        return
     }
     val placeholder = MaterialTheme.colorScheme.surfaceVariant
     Spacer(

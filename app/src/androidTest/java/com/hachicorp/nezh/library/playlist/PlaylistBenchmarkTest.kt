@@ -35,7 +35,7 @@ class PlaylistBenchmarkTest {
     fun open() {
         context.deleteDatabase(name)
         db = NezhDatabase.open(context, name)
-        store = PlaylistStore(db)
+        store = PlaylistStore(db, testCoverFiles())
     }
 
     @After

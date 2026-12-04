@@ -284,7 +284,7 @@ interface PlaybackSessionDao {
 }
 
 /** A playlist as the list shows it. */
-data class PlaylistSummary(val id: String, val name: String, val position: Long, val entryCount: Int)
+data class PlaylistSummary(val id: String, val name: String, val position: Long, val entryCount: Int, val description: String?, val coverFile: String?)
 
 /** A row of an ordered set (playlists, or the entries of one playlist): its id and position. */
 data class PositionedRow(val id: String, val position: Long)
@@ -297,7 +297,7 @@ data class PositionedRow(val id: String, val position: Long)
 interface PlaylistDao {
     @Query(
         """
-        SELECT p.id, p.name, p.position,
+        SELECT p.id, p.name, p.position, p.description, p.coverFile,
                (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlistId = p.id) AS entryCount
         FROM playlists p ORDER BY p.position, p.id
         """
@@ -324,6 +324,20 @@ interface PlaylistDao {
 
     @Query("UPDATE playlists SET name = :name WHERE id = :id")
     fun rename(id: String, name: String): Int
+
+    @Query("UPDATE playlists SET description = :description WHERE id = :id")
+    fun setDescription(id: String, description: String?): Int
+
+    @Query("UPDATE playlists SET coverFile = :coverFile WHERE id = :id")
+    fun setCover(id: String, coverFile: String?): Int
+
+    /** How many playlists use cover file [coverFile]. */
+    @Query("SELECT COUNT(*) FROM playlists WHERE coverFile = :coverFile")
+    fun coverUses(coverFile: String): Int
+
+    /** Every cover file some playlist uses. */
+    @Query("SELECT DISTINCT coverFile FROM playlists WHERE coverFile IS NOT NULL")
+    fun coverFiles(): List<String>
 
     /** Its entries go too (CASCADE); PlaylistStore also deletes them explicitly. */
     @Query("DELETE FROM playlists WHERE id = :id")

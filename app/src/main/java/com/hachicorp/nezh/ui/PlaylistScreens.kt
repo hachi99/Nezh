@@ -1,5 +1,6 @@
 package com.hachicorp.nezh.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,12 +50,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.hachicorp.nezh.R
@@ -63,6 +66,8 @@ import com.hachicorp.nezh.library.LibraryState
 import com.hachicorp.nezh.library.Track
 import com.hachicorp.nezh.library.db.PlaylistEntryEntity
 import com.hachicorp.nezh.library.db.PlaylistSummary
+import com.hachicorp.nezh.library.playlist.MAX_DESCRIPTION_LENGTH
+import com.hachicorp.nezh.library.playlist.limitDescription
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -80,6 +85,8 @@ data class PlaylistActions(
     /** Creates a playlist with [tracks] (from «Agregar a playlist»); the screen stays where it is. */
     val onCreateWithTracks: (name: String, tracks: List<Track>) -> Unit = { _, _ -> },
     val onRename: (playlistId: String, name: String) -> Unit = { _, _ -> },
+    /** Sets the description as typed (PlaylistStore trims it; blank: none). */
+    val onSetDescription: (playlistId: String, description: String) -> Unit = { _, _ -> },
     val onDelete: (playlistId: String) -> Unit = {},
     /**
      * Moves a playlist right after [afterId]; null: to the start. [onRejected] runs if nothing was
@@ -96,6 +103,12 @@ data class PlaylistActions(
     val onShuffle: (playlistId: String) -> Unit = {},
     /** An action on an entry whose song is not in the library: only a notice. */
     val onUnavailable: () -> Unit = {},
+    /** Makes [image] (from [rememberCoverPicker]) the playlist's cover; a failure keeps the previous one. */
+    val onSetCover: (playlistId: String, image: Uri) -> Unit = { _, _ -> },
+    /** Back to no cover of its own. */
+    val onRemoveCover: (playlistId: String) -> Unit = {},
+    /** The URI ArtworkImage shows a playlist's cover file (`coverFile`) from. */
+    val coverUri: (coverFile: String) -> String? = { null },
 )
 
 /**
@@ -177,7 +190,7 @@ private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistAction
                         MenuItem(R.string.action_delete) { deleting = playlist }
                     }
                 },
-            ) { PlaylistThumbnail() }
+            ) { PlaylistThumbnail(coverUri = playlist.coverFile?.let(actions.coverUri)) }
         }
     }
 
@@ -209,15 +222,23 @@ private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistAction
     }
 }
 
-/** A playlist's thumbnail in this milestone: the neutral cover with the playlist icon. */
+/**
+ * A playlist's cover, [side] wide (a row's height, or its page's cover): its own image ([coverUri]),
+ * shown as every cover is (ArtworkImage), else the neutral square with the playlist icon; also when
+ * that image cannot be loaded (its file is gone or does not decode).
+ */
 @Composable
-private fun PlaylistThumbnail() {
-    Box(Modifier.size(SongRowHeight).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+private fun PlaylistThumbnail(side: Dp = SongRowHeight, coverUri: String? = null) {
+    if (coverUri != null) {
+        ArtworkImage(coverUri, side) { PlaylistThumbnail(side) }
+        return
+    }
+    Box(Modifier.size(side).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         Icon(
             painterResource(R.drawable.ic_playlist),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(side * 3 / 7),
         )
     }
 }
@@ -227,7 +248,8 @@ private fun PlaylistThumbnail() {
 /**
  * A playlist's page: its entries in their order (duplicates included; unavailable ones dimmed, from
  * their snapshots). Tapping one plays the playlist from it; a long press drags it; «Seleccionar»
- * chooses entries (not songs: each appearance on its own) to remove or to add to a playlist.
+ * chooses entries (not songs: each appearance on its own) to remove or to add to a playlist. Its
+ * name and description are edited by tapping them in the header (not while selecting).
  */
 @Composable
 private fun PlaylistPage(
@@ -246,6 +268,9 @@ private fun PlaylistPage(
     val tracksById = library.tracksById
     var menuFor by remember { mutableStateOf<String?>(null) }
     val selection = rememberSongSelection()
+    var renaming by remember { mutableStateOf(false) }
+    var describing by remember { mutableStateOf(false) }
+    val pickCover = rememberCoverPicker { image -> actions.onSetCover(playlist.id, image) }
     Column(Modifier.fillMaxSize()) {
         val loaded = entries
         if (selection.active && loaded != null) {
@@ -262,9 +287,9 @@ private fun PlaylistPage(
                 }
             }
         } else {
-            val count = pluralStringResource(R.plurals.library_track_count, playlist.entryCount, playlist.entryCount)
-            PageHeader(playlist.name, count, onBack, action = if (loaded.isNullOrEmpty()) null else ({ SelectButton(selection) }))
+            PageHeader(title = null, subtitle = null, onBack, action = if (loaded.isNullOrEmpty()) null else ({ SelectButton(selection) }))
         }
+        val count = pluralStringResource(R.plurals.library_track_count, playlist.entryCount, playlist.entryCount)
         if (loaded == null) return@Column
         var shown by remember(loaded) { mutableStateOf(loaded) }
         val saved by rememberUpdatedState(loaded)
@@ -275,6 +300,25 @@ private fun PlaylistPage(
             actions.onMoveEntry(moved[to].entryId, moved.getOrNull(to - 1)?.entryId) { shown = saved }
         }
         LazyColumn(state = listState, userScrollEnabled = !reorder.dragging, modifier = Modifier.fillMaxSize().then(reorder.gestures)) {
+            // Not an Int key: only the entries (keyed by position) can be dragged.
+            item(key = "header", contentType = "header") {
+                DetailHeader(
+                    title = playlist.name,
+                    secondary = playlist.description,
+                    metadata = count,
+                    editTitle = if (selection.active) null else HeaderEdit(stringResource(R.string.action_rename)) { renaming = true },
+                    editSecondary = if (selection.active) null else HeaderEdit(stringResource(R.string.playlist_edit_description)) { describing = true },
+                    secondaryHint = stringResource(R.string.playlist_add_description),
+                ) { side ->
+                    PageCover(
+                        side = side,
+                        coverUri = playlist.coverFile?.let(actions.coverUri),
+                        editable = !selection.active,
+                        onPick = pickCover,
+                        onRemove = { actions.onRemoveCover(playlist.id) },
+                    )
+                }
+            }
             if (shown.isEmpty()) {
                 item(key = "empty", contentType = "empty") { Hint(stringResource(R.string.playlist_empty)) }
             } else {
@@ -307,6 +351,43 @@ private fun PlaylistPage(
                     onAddToPlaylist = { if (track == null) unavailable() else onAddToPlaylist(listOf(track)) },
                     selected = if (selection.active) selection.isSelected(entry.entryId) else null,
                 )
+            }
+        }
+    }
+
+    if (renaming) {
+        NameDialog(R.string.playlist_rename_title, R.string.action_save, initial = playlist.name, onDismiss = { renaming = false }) { name ->
+            renaming = false
+            actions.onRename(playlist.id, name)
+        }
+    }
+    if (describing) {
+        DescriptionDialog(initial = playlist.description.orEmpty(), onDismiss = { describing = false }) { description ->
+            describing = false
+            actions.onSetDescription(playlist.id, description)
+        }
+    }
+}
+
+/**
+ * A playlist page's cover, tapped to change it: with none yet, the image picker opens at once; with
+ * one, a menu offers changing or removing it. Not while selecting songs ([editable] false).
+ */
+@Composable
+private fun PageCover(side: Dp, coverUri: String?, editable: Boolean, onPick: () -> Unit, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val description = stringResource(R.string.playlist_cover)
+    val tap = if (!editable) Modifier else Modifier.clickable(onClickLabel = stringResource(R.string.playlist_change_cover), role = Role.Button) {
+        if (coverUri == null) onPick() else menu = true
+    }
+    Box(Modifier.semantics { contentDescription = description }.then(tap)) {
+        PlaylistThumbnail(side, coverUri)
+        if (menu && editable) {
+            DropdownMenu(expanded = true, onDismissRequest = { menu = false }) {
+                with(MenuScope { menu = false }) {
+                    MenuItem(R.string.playlist_change_cover, onPick)
+                    MenuItem(R.string.playlist_remove_cover, onRemove)
+                }
             }
         }
     }
@@ -359,7 +440,7 @@ internal fun AddToPlaylistDialog(tracks: List<Track>, actions: PlaylistActions, 
                             onDismiss()
                             actions.onAddTracks(playlist.id, playlist.name, tracks)
                         },
-                    ) { PlaylistThumbnail() }
+                    ) { PlaylistThumbnail(coverUri = playlist.coverFile?.let(actions.coverUri)) }
                 }
             }
         },
@@ -388,6 +469,28 @@ private fun NameDialog(title: Int, confirm: Int, initial: String, onDismiss: () 
             )
         },
         confirmButton = { TextButton(onClick = { onConfirm(name.trim()) }, enabled = valid) { Text(stringResource(confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** A playlist's description: several lines, up to MAX_DESCRIPTION_LENGTH (shown); saving it blank removes it. */
+@Composable
+private fun DescriptionDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.playlist_edit_description)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = limitDescription(it) },
+                minLines = 3,
+                maxLines = 8,
+                supportingText = { Text(stringResource(R.string.playlist_description_counter, text.length, MAX_DESCRIPTION_LENGTH)) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(text) }) { Text(stringResource(R.string.action_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

@@ -34,6 +34,14 @@
     <string name="playlist_name">Name</string>
     <string name="playlist_create">Create</string>
     <string name="playlist_rename_title">Rename playlist</string>
+    <string name="playlist_add_description">Add description</string>
+    <string name="playlist_edit_description">Edit description</string>
+    <string name="playlist_description_counter">%1$d / %2$d</string>
+    <string name="playlist_cover_too_large">The image is larger than 5 MB</string>
+    <string name="playlist_cover_unusable">That image could not be used</string>
+    <string name="playlist_cover">Playlist cover</string>
+    <string name="playlist_change_cover">Change cover</string>
+    <string name="playlist_remove_cover">Remove cover</string>
     <string name="playlist_delete_title">Delete “%1$s”?</string>
     <string name="playlist_delete_message">Only the playlist is deleted: its songs stay in your library.</string>
     <string name="playlist_options">Options for %1$s</string>

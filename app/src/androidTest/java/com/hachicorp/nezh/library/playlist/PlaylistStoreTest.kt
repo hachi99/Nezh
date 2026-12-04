@@ -13,6 +13,7 @@ import com.hachicorp.nezh.library.db.TrackEntity
 import com.hachicorp.nezh.library.playlist.PlaylistPositions.MAX_POS
 import com.hachicorp.nezh.library.playlist.PlaylistPositions.MIN_POS
 import com.hachicorp.nezh.library.playlist.PlaylistPositions.STEP
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,7 +34,7 @@ class PlaylistStoreTest {
     @Before
     fun open() {
         db = NezhDatabase.open(context, name = null)
-        store = PlaylistStore(db)
+        store = PlaylistStore(db, testCoverFiles())
     }
 
     @After
@@ -72,6 +73,29 @@ class PlaylistStoreTest {
         assertEquals("Mix", dao.playlist(id)!!.name)
         assertEquals(PlaylistResult.InvalidName, store.rename(id, " "))
         assertEquals("Mix", dao.playlist(id)!!.name)
+    }
+
+    @Test
+    fun aDescriptionIsSavedTrimmedAndABlankOneIsNone() = runBlocking {
+        val id = created(store.create("Mix"))
+        assertEquals("a new playlist has none", null, dao.playlist(id)!!.description)
+        assertEquals(PlaylistResult.Done(1), store.setDescription(id, "  Para el camino\n\nde noche  "))
+        assertEquals("Para el camino\n\nde noche", dao.playlist(id)!!.description)
+        assertEquals("the list reads it", "Para el camino\n\nde noche", store.observePlaylists().first().single().description)
+        assertEquals(PlaylistResult.Done(1), store.setDescription(id, " \n "))
+        assertEquals(null, dao.playlist(id)!!.description)
+        // Name, position and the rest are untouched.
+        assertEquals(PlaylistEntity(id, "Mix", dao.playlist(id)!!.position, dao.playlist(id)!!.createdAt), dao.playlist(id))
+    }
+
+    @Test
+    fun aDescriptionOverTheLimitOrOfAMissingPlaylistChangesNothing() = runBlocking {
+        val id = created(store.create("Mix"))
+        store.setDescription(id, "Antes")
+        assertEquals(PlaylistResult.TooLong, store.setDescription(id, "a".repeat(MAX_DESCRIPTION_LENGTH + 1)))
+        assertEquals("Antes", dao.playlist(id)!!.description)
+        assertEquals("the limit itself fits", PlaylistResult.Done(1), store.setDescription(id, "a".repeat(MAX_DESCRIPTION_LENGTH)))
+        assertEquals(PlaylistResult.Stale, store.setDescription("missing", "X"))
     }
 
     @Test

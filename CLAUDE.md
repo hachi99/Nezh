@@ -49,6 +49,7 @@ The following technologies are part of the current project baseline:
 - Gradle configuration cache: enabled (`gradle.properties`).
 - Media3: 1.11.1 (`media3-exoplayer`, `media3-session`).
 - Room: 2.8.5.
+- AndroidX ExifInterface: 1.3.6, the same version Media3 already ships. It is declared because the playlist covers read the EXIF orientation directly. It was approved by the owner on 2026-12-04.
 
 The project uses a single Android application module.
 
@@ -264,7 +265,7 @@ There is currently no detection of duplicate songs by content or metadata. Dupli
 
 #### Room schema and migrations
 
-- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 4 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
+- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 5 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
   - Version 1: the library tables `folders`, `tracks`, `folder_tracks` and `artwork`.
   - Version 2 (`MIGRATION_1_2`) adds `playback_session` and `playback_queue_entries` and does not touch the library tables. `NezhDatabaseMigrationTest` checks it on a real version 1 file built from `schemas/1.json`; it does not need `room-testing`.
   - Version 3 (`MIGRATION_2_3`, approved on 2026-12-02 for the collections milestone) adds `albumArtist`, `genre`, `year`, `trackNumber` and `discNumber` to `tracks`, all nullable, and marks every track whose metadata was read (`READ`) as `PENDING`.
@@ -273,6 +274,9 @@ There is currently no detection of duplicate songs by content or metadata. Dupli
     - `NezhDatabaseMigrationTest` checks it on a real version 2 file (library and saved session); `LibraryIndexTest.tracksIndexedBeforeVersion3AreReadAgainOnceAndKeepTheirMetadataMeanwhile` checks the re-read.
     - A file that cannot be read during that re-read loses its metadata, as any changed file that fails does (existing behavior, unchanged).
   - Version 4 (`MIGRATION_3_4`, approved on 2026-12-03 for Playlists Core) only creates `playlists` and `playlist_entries` with their indices (see "Playlists (Core)" in Section 8); no table of version 3 is touched. `NezhDatabaseMigrationTest` checks it on a real version 3 file (library, artwork and saved session unchanged, cascade, unique positions) on API 23, 29 and 37.
+  - Version 5 (`MIGRATION_4_5`, approved on 2026-12-04 for Playlists Plus) adds the nullable `TEXT` columns `description` and `coverFile` to `playlists`, with two `ALTER TABLE` statements only. No table is rebuilt.
+    - Existing playlists get `null` in both columns.
+    - `NezhDatabaseMigrationTest` checks it on a real version 4 file on API 23, 29 and 37: ids, names, positions, dates, entries and every other table are unchanged, and the unique index and the cascade still hold.
 - Every schema change requires prior approval (Section 3).
 - An approved schema change must:
   - increment the database version;
@@ -424,7 +428,13 @@ The project already includes:
 - Automatic English/Spanish localization (see "Language and localization"). It was implemented after `a87970b`; check `git status` / `git log` to see whether it has been committed.
 - Library search in the Buscar section, with its contextual queue and the persistent «Reproducir coincidencias» checkbox (see "Library search (Buscar)"), committed in `def689b`.
 - Artistas, Álbumes and Géneros, with their pages (see "Artistas, Álbumes and Géneros"). Implemented on 2026-12-02; check `git status` / `git log` to see whether it has been committed.
-- Local playlists, Core (see "Playlists (Core)"). Implemented on 2026-12-03; check `git status` / `git log` to see whether it has been committed. Playlists Plus is not implemented.
+- Local playlists, Core (see "Playlists (Core)"), committed in `153b266`.
+- Playlists Plus, milestones P1–P5 (see "Playlists Plus"), implemented on 2026-12-04:
+  - the shared detail header;
+  - Room v5;
+  - name and description editing;
+  - custom covers.
+  - Check `git status` / `git log` to see whether they have been committed. P6 (iTunes XML) is not implemented.
 
 Do not implement these features again without first inspecting their current implementation.
 
@@ -587,7 +597,9 @@ The feature was implemented in five stages and integrated by the owner in a sing
   - Artistas: names only (no covers or icons), letter headers, the same alphabet index as Música.
   - Artist page: only their albums, oldest first, without a year last, the same year alphabetically.
   - Álbumes: a row per album shaped like `SongRow` (cover, name, artist · year · N songs), alphabetical, with the alphabet index.
-  - Album page: its songs alphabetically by title (never by track or disc number), grouped by artist with headers when several artists perform in it; `SongRow` and its menus.
+  - Album page: under a bar with only Back and «Seleccionar», a read-only identity block (`DetailHeader`, see "Playlists Plus") scrolls with the list. It shows the album's cover, title, artist, and «year · N songs».
+    - Then its songs, alphabetically by title (never by track or disc number), grouped by artist with headers when several artists perform in it; `SongRow` and its menus.
+    - Its song rows show no cover (`SongRow(showCover = false)`), since the header already shows it. Every other list keeps the covers.
     - Opened from Álbumes: all its songs. Opened from an artist's page (also through Géneros): only that artist's songs.
   - Géneros: names only, as Artistas. Genre page: its artists, as Artistas; an artist opens the same artist page (the whole discography).
   - Géneros stays hidden by default (`Section.hiddenByDefault`).
@@ -604,7 +616,7 @@ The feature was implemented in five stages and integrated by the owner in a sing
 
 ### Playlists (Core)
 
-Implemented on 2026-12-03. The milestone was split by the owner: Core (this) and Plus, which is **not** implemented and must not be started without its own authorization: playlist descriptions, custom covers (import, 1:1 512 × 512 crop, EXIF), the 2×2 album mosaic, the playlist identity editor and the visual redesign of Playlists and Álbumes. Plus will need its own Room migration (description, cover file, `updatedAt`); Core deliberately has none of those columns.
+Implemented on 2026-12-03 and committed in `153b266`. The owner split the milestone into Core (this section) and Plus (see "Playlists Plus").
 
 Data (Room v4, `library/db`):
 - `playlists` (`PlaylistEntity`): `id` (UUID), `name` (never blank; duplicates allowed), `position` (`Long`, unique), `createdAt`.
@@ -628,14 +640,99 @@ Playback (`playback/PlaylistPlayback.kt`, `playableQueue`):
 - Unavailable entries are left out and counted in one notice; with none available nothing plays and a notice says so. Tapping an unavailable entry, or using «Reproducir a continuación» / «Agregar a la cola» on it, only shows a notice.
 
 Screens (`ui/PlaylistScreens.kt`, `ui/SongSelection.kt`):
-- Playlists section: «Nueva playlist» (asks only for a name, creates an empty playlist and opens it), the list in its manual order (long press and drag, or «Subir»/«Bajar»), each row (`CoverRow`, extracted from Álbumes' row, whose look is unchanged) with the neutral thumbnail, name and song count, and the menu Reproducir, Todo aleatorio, Renombrar (keeps the position), Eliminar (with confirmation; never deletes audio files).
-- A playlist's page: its entries in order; unavailable ones dimmed with «No disponible» and their snapshots. Song menu: Reproducir, Reproducir a continuación, Agregar a la cola, Eliminar de la playlist, Agregar a playlist. Long press and drag (or «Subir»/«Bajar») reorders.
+- Playlists section: «Nueva playlist» (asks only for a name, creates an empty playlist and opens it), the list in its manual order (long press and drag, or «Subir»/«Bajar»), each row (`CoverRow`, extracted from Álbumes' row, whose look is unchanged) with the playlist's thumbnail (its own cover, else the neutral one: see "Playlists Plus"), name and song count, and the menu Reproducir, Todo aleatorio, Renombrar (keeps the position), Eliminar (with confirmation; never deletes audio files).
+- A playlist's page: the identity header (see "Playlists Plus"), then its entries in order; unavailable ones dimmed with «No disponible» and their snapshots. Song menu: Reproducir, Reproducir a continuación, Agregar a la cola, Eliminar de la playlist, Agregar a playlist. Long press and drag (or «Subir»/«Bajar») reorders.
 - A drag shows the new order at once; if the store rejects the move (failed, stale, unchanged) the list goes back to the saved order (Room emits nothing then).
 - «Agregar a playlist» in the song menu of Música, Buscar, the album page and a playlist's page: a dialog with the playlists in their order and «Nueva playlist». One notice per operation.
 - Selection mode, entered with «Seleccionar» (never by long press, which drags in a playlist): Música, Buscar, the album page and a playlist's page (Artistas and Géneros list no songs). Tapping toggles; nothing plays, no menu, no drag. Track ids outside playlists, entry ids inside. Added in the list's order, not the tap order. Back leaves the mode first; changing Buscar's query clears it. Actions: «Agregar a playlist»; in a playlist also «Eliminar».
 - The Room flows are collected only while a screen showing playlists (or the dialog) is composed.
 
 Tests: `PlaylistPositionsTest`, `PlayableQueueTest` (JVM); `PlaylistStoreTest`, `PlaylistBenchmarkTest`, `NezhDatabaseMigrationTest` (API 23, 29, 37); `PlaylistScreensUiTest`, `PlaylistPlaybackTest` (real player) (API 23 and 29). Not yet tested on the Moto.
+
+### Playlists Plus
+
+The milestones P1–P5 were implemented on 2026-12-04, each reviewed by the owner.
+- P6, iTunes XML import, is not implemented and needs its own authorization.
+- The 2×2 album mosaic was dropped for good (owner decision). Do not propose it again.
+
+Shared detail header (P1, `ui/DetailHeader.kt`):
+- The album and playlist pages have a fixed bar with only Back and their actions (`PageHeader(title = null)`).
+- The first list item is the identity block (`DetailHeader`), so it scrolls with the songs.
+  - At the left, a square cover: 35 % of the width, 112–160 dp (`detailCoverSide`).
+  - At its right:
+    - the title, bold, 20 sp, up to 2 lines;
+    - the secondary text, `bodyMedium`, up to 3 lines;
+    - the metadata, 13 sp, secondary color, up to 2 lines.
+  - A missing text takes no room.
+- In a playlist the header item has a String key, so it is never draggable; the entries keep their Int keys.
+- Artistas and Géneros keep their old `PageHeader` with the title.
+
+Name and description (P3):
+- In a playlist's header, tapping the title opens the existing `NameDialog` and saves through `PlaylistStore.rename`. There is no second rename path.
+- Tapping the description opens `DescriptionDialog`.
+  - With no description, the subtle hint «Agregar descripción» opens the same dialog.
+  - The dialog has a multiline field, a «N / 300» counter, and Cancel and Save.
+  - Typing stops at `MAX_DESCRIPTION_LENGTH` = 300 UTF-16 units. `limitDescription` never splits a surrogate pair.
+- `PlaylistStore.setDescription`:
+  - stores `playlistDescription(raw)`: trimmed at both ends, inner line breaks kept, blank stored as `null`;
+  - returns `PlaylistResult.TooLong` over the limit, with nothing changed.
+- `PlaylistSummary` (the list's query) carries `description` and `coverFile`, so Room's flow updates the page and the list at once.
+- No pencil and no extra controls: the texts themselves are tappable.
+  - TalkBack labels: «Renombrar», «Editar descripción».
+  - While selecting songs, nothing in the header is tappable, and the hint is hidden.
+- Tap areas (`IdentityTexts`, a small custom `Layout` in `DetailHeader`):
+  - The editable title's area is at least 48 dp tall, and so is the part of the description's area that is the description's own.
+  - The texts never move from where a Column puts them.
+  - The title's area takes in the header's top padding and, when needed, the top strip of the description's line. The title is placed last, on top, so that strip is the title's.
+  - The description's area grows down over the metadata, which is not tappable.
+  - Read only (albums), it lays out exactly as a Column.
+  - Measured: a one-line title is 24 dp tall.
+
+Custom covers (P4 processing and storage, P5 on screen):
+- Picker (`ui/CoverPicker.kt`, `rememberCoverPicker`): `ActivityResultContracts.PickVisualMedia` with `ImageOnly`. No storage permission.
+  - API 23 and 29 open DocumentsUI; there, Back first goes up a folder.
+  - API 37 opens the system photo picker (`com.google.android.photopicker`), which asks to confirm with «Done» even for one image.
+  - The image is read right away, under the picker's temporary grant, and copied into the app, so no persistable permission is needed.
+- Processing (`PlaylistCoverProcessor`, `library/playlist/PlaylistCovers.kt`):
+  - It reads at most `MAX_COVER_SOURCE_BYTES` (5 MB) and stops right after the limit (`TooLarge`). An unreadable or undecodable source is `Unusable`.
+  - It decodes subsampled (`coverSampleSize`: the largest power of two that keeps the shorter side ≥ 512 px).
+  - It reads the EXIF orientation from memory with AndroidX `ExifInterface` on every API. All 8 orientations are applied, and a damaged EXIF block means "as stored".
+  - It crops the centered square, scales it down to at most 512 × 512 (never up), puts transparency on white, and encodes JPEG quality 85.
+  - The file name is `coverFileName`: the SHA-256 of the JPEG bytes plus `.jpg`.
+  - It touches neither Room nor disk.
+- Storage: `filesDir/playlist-covers/`, a second `ArtworkStore` (atomic writes, its own `tmp/`), apart from `filesDir/artwork` and its cleanup.
+- `PlaylistStore` owns the files and `coverFile`, under the same mutex as every other playlist operation:
+  - `setCover(id, cover | null)`:
+    1. The new file is written first, or reused when its name already exists (never rewritten).
+    2. One transaction then points `coverFile` at it. Until then, and on any failure, the previous cover stays.
+    3. After a commit, the previous file is deleted if no playlist uses it (`coverUses`). If Room did not take the new file (failed or stale), it is deleted when unused.
+    - The file deletion comes right after the commit, so Room may already show the change before the file is gone. Tests must wait for the file, not only for Room.
+  - `delete(id)` also deletes its cover file when unused.
+  - `sweepCovers()` runs once per process when the store is created (`NezhApplication`). It removes temporaries and files no playlist uses, such as those left by a process that died between writing and Room.
+- On screen:
+  - `PlaylistThumbnail` shows `coverFile` through `ArtworkImage`, with the same loading and cache as album covers. Names are content hashes, so a new cover is never a stale cached one.
+  - With no `coverFile`, or when the file is gone or does not decode (`ArtworkImage(fallback = …)`), the neutral square with the playlist icon is shown.
+  - The same thumbnail is used in the list, the header and the «Agregar a playlist» dialog.
+- Tapping the header's cover:
+  - With none, it opens the picker at once.
+  - With one, a menu offers «Cambiar portada» and «Quitar portada». Removing asks no confirmation.
+  - Not tappable while selecting.
+  - TalkBack: «Portada de la playlist», action «Cambiar portada».
+  - Errors keep the previous cover and show a notice: «La imagen supera los 5 MB», «No se pudo usar esa imagen», or the store's failure notice.
+
+Tests:
+- JVM: `DetailHeaderTest`, `PlaylistDescriptionTest`, `PlaylistCoverRulesTest`.
+- `NezhDatabaseMigrationTest`, `PlaylistStoreTest`, `PlaylistCoverProcessorTest`, `PlaylistCoverStoreTest`: API 23, 29 and 37.
+  - `PlaylistCoverStoreTest` makes Room refuse a change with a SQLite trigger.
+  - `PlaylistCoverProcessorTest` checks orientation with an asymmetric four-quadrant fixture.
+- `DetailHeaderUiTest`, `PlaylistScreensUiTest`, `CoverPickerTest`, `PlaylistCoverUiTest`: API 23 and 29.
+  - `PlaylistCoverUiTest` checks covers by their pixels (`captureToImage`), which needs API 26. On API 23 it checks only Room and the files.
+  - The picker is stood in for with a fake `ActivityResultRegistry`.
+- `PlaylistCoverBenchmarkTest` logs times under the logcat tag `NezhCoverBench`.
+- The real system picker was driven by hand through adb (`uiautomator dump`, `input`, `screencap`) on API 23, 29 and 37, covering:
+  - pick, cancel, a non-image `.jpg`, a 6 MB file, replace and remove;
+  - in the header and the list.
+- Not yet tested on the Moto.
 
 ### Current development priorities
 
@@ -647,7 +744,7 @@ The product owner determines the order of work. The known roadmap includes:
 4. Persistent playback session (implemented; see "Playback session persistence" in Section 7). Media3 playback resumption for system and Bluetooth controls (`onPlaybackResumption`, a media button receiver) is not part of it and is not implemented.
 5. Library search (implemented; see "Library search (Buscar)").
 6. Artist, album and genre browsing (implemented; see "Artistas, Álbumes and Géneros").
-7. Playlist improvements and iTunes XML synchronization (local playlists Core implemented; see "Playlists (Core)". Playlists Plus and iTunes are not).
+7. Playlist improvements and iTunes XML synchronization. Playlists Core and Plus P1–P5 are implemented: see "Playlists (Core)" and "Playlists Plus". iTunes XML (P6) is not.
 8. GitHub Releases-based application updates.
 9. Automatic Spanish/English localization (implemented; see "Language and localization").
 10. GitHub-based CI/CD.
@@ -760,6 +857,7 @@ Do not ask the project owner to perform tests that can reasonably be performed t
   - `FormatCompatibilityTest.formatMatrix`.
   - `loadingAQueueOfThousandsOfTracksDoesNotBlockTheMainThread`.
   - `ArtworkImageTest.trackWithoutCoverShowsThePlaceholder` (API 29): failed in 2 of 4 full runs of the `ui` + `library` packages (its first wait, «cover shown»), passed 12 of 12 targeted runs, including with the same tests before it. The screen never turns off on that emulator. No relation with Playlists Core found; `ArtworkImage` was not changed.
+- Emulator performance varies a lot between sessions. For example, the same cover benchmark gave 49, 79 and 70 ms in three API 29 sessions. Compare two implementations in the same session, alternating which runs first, never across sessions.
 - In Compose UI tests, long-press and snackbar timeouts run on `compose.mainClock`; advance it, because `SystemClock.sleep` does not. For long-press drags, send raw `MotionEvent`s to the window, as `QueueTabReorderTest` does.
 
 ## 10. Working procedure

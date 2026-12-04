@@ -19,6 +19,7 @@ import com.hachicorp.nezh.library.db.PlaylistEntryEntity
 import com.hachicorp.nezh.library.playlist.PlayableQueue
 import com.hachicorp.nezh.library.playlist.PlaylistResult
 import com.hachicorp.nezh.library.playlist.PlaylistStore
+import com.hachicorp.nezh.library.playlist.testCoverFiles
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlaybackService
 import com.hachicorp.nezh.playback.PlaybackServiceControl
@@ -78,7 +79,7 @@ class PlaylistPlaybackTest {
         val spec = titles.joinToString("\n") { "pl/$it.mp3|321481|1|formats/mp3_cbr_tagged.mp3" }
         context.contentResolver.call(Uri.parse("content://${TestTreeProvider.AUTHORITY}"), TestTreeProvider.METHOD_SET, spec, null)
         db = NezhDatabase.open(context, name = null)
-        store = PlaylistStore(db)
+        store = PlaylistStore(db, testCoverFiles())
         connection = onMain { PlayerConnection(context).also { it.connect() } }
         watcher = onMain {
             MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
