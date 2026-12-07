@@ -97,7 +97,10 @@ internal fun SearchScreen(
         }
     }
     // Results of another version of the library are never shown (nor played): they may be stale.
-    val shown = results?.takeIf { it.tracks === tracks && query.isNotBlank() }
+    // Compared by content, as the effect's key is: the library gives an equal list in a new
+    // instance on updates that change no track (a scan starting or ending), and the effect, not
+    // restarted for it, would never stamp results with that instance.
+    val shown = results?.takeIf { it.tracks == tracks && query.isNotBlank() }
     val keyboard = LocalSoftwareKeyboardController.current
     var menuFor by remember { mutableStateOf<String?>(null) }
 

@@ -567,6 +567,8 @@ The feature was implemented in five stages and integrated by the owner in a sing
 - Fields: title, artist (`Track.performer`), album and file name without extension. Not genre, not folder paths.
 - Matching (`searchKey`, `search`): case and Latin accents ignored ("ñ" folds to "n"); punctuation and signs are separators; other scripts are kept as they are. Every word of the query must be part of at least one field. `isLatin` replaces `Character.UnicodeScript` (API 24); `LibrarySearchTest` checks it against every letter.
 - The searchable text is built once per library version, and each query runs after a 200 ms pause, both off the main thread. Results of another library version are never shown nor played.
+  - A library version is compared by content (`==`), never by identity. `MusicLibrary` builds a new `tracks` list on every update, including the ones that change no track (a scan starting or ending), and Compose effect keys compare with `equals`. An identity check (`===`) left Buscar blank for every query after the startup scan (fixed 2026-12-07, found on the Moto).
+  - A test that replaces the whole `LibraryState` with an equal one does not reach the screen: Compose skips the call. Change another field too, as the scan does (`SearchScreenUiTest.equalLibrary`).
 - Results are grouped by artist (`searchGroups`):
   - artists alphabetically (collator at secondary strength; artists equal at that strength are one group, headed by the spelling of its first song);
   - songs alphabetically within each artist (library order, `TitleOrder`);

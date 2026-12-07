@@ -141,6 +141,62 @@ class SearchScreenUiTest {
         waitForText(uiText(R.string.search_no_results, "xyz"))
     }
 
+    /**
+     * The library as MusicLibrary gives it when a scan starts and no track has changed: the folder
+     * is scanning, and the same tracks come in a new list (MusicLibrary builds one per update).
+     */
+    private fun equalLibrary(): LibraryState = library.copy(
+        folders = library.folders.map { it.copy(status = FolderStatus.SCANNING) },
+        tracks = ArrayList(tracks),
+    ).also {
+        assertEquals(library.tracks, it.tracks)
+        assertTrue(library.tracks !== it.tracks)
+    }
+
+    /** Buscar over a library the test can replace while the screen is shown. */
+    private fun showSearchOverChangingLibrary(): (LibraryState) -> Unit {
+        var current by mutableStateOf(library)
+        compose.setContent {
+            NezhTheme {
+                SearchScreen(
+                    library = current,
+                    currentMediaId = null,
+                    playMatches = true,
+                    onPlayMatchesChange = {},
+                    onPlayTracks = { tracks, index -> played += tracks.map { it.title } to index },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                )
+            }
+        }
+        return { current = it }
+    }
+
+    @Test
+    fun anEqualLibraryUpdateBeforeTypingStillShowsResults() {
+        val setLibrary = showSearchOverChangingLibrary()
+        compose.waitForIdle()
+        compose.runOnIdle { setLibrary(equalLibrary()) }
+        field().performTextInput("beatles")
+        waitForText(songs(2))
+        compose.onNodeWithText("Abbey Road Medley").assertIsDisplayed()
+        compose.onNodeWithText("Come Together").assertIsDisplayed()
+    }
+
+    @Test
+    fun resultsStayShownWhenAnEqualLibraryArrives() {
+        val setLibrary = showSearchOverChangingLibrary()
+        field().performTextInput("beatles")
+        waitForText(songs(2))
+        compose.runOnIdle { setLibrary(equalLibrary()) }
+        compose.onNodeWithText(songs(2)).assertIsDisplayed()
+        compose.onNodeWithText("Abbey Road Medley").assertIsDisplayed()
+        compose.onNodeWithText("Come Together").assertIsDisplayed()
+        // They are still the results that play.
+        compose.onNodeWithText("Come Together").performClick()
+        compose.runOnIdle { assertEquals(listOf(listOf("Abbey Road Medley", "Come Together") to 1), played) }
+    }
+
     @Test
     fun theCheckboxIsBetweenTheFieldAndTheResultsAndOnWhenTheSettingIsOn() {
         showSearch()
