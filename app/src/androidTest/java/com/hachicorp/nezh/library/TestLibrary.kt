@@ -57,7 +57,11 @@ internal class TestLibrary(
 }
 
 /** Permissions for test-provider folders: an in-memory set the test controls. */
-internal class FakePermissions(initial: Set<FolderKey> = emptySet()) : FolderPermissions {
+internal class FakePermissions(
+    initial: Set<FolderKey> = emptySet(),
+    /** A folder's name, as the system would show it. */
+    private val folderName: (FolderKey) -> String = { it.treeDocumentId.substringAfterLast('/') },
+) : FolderPermissions {
     val granted: MutableSet<FolderKey> = java.util.Collections.synchronizedSet(initial.toMutableSet())
     val released = java.util.Collections.synchronizedList(ArrayList<Uri>())
 
@@ -73,5 +77,5 @@ internal class FakePermissions(initial: Set<FolderKey> = emptySet()) : FolderPer
         FolderKey.of(treeUri)?.let { granted -= it }
     }
 
-    override fun displayName(treeUri: Uri, key: FolderKey): String = key.treeDocumentId.substringAfterLast('/')
+    override fun displayName(treeUri: Uri, key: FolderKey): String = folderName(key)
 }

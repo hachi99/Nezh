@@ -28,6 +28,10 @@
 
     <!-- Playlists -->
     <string name="playlists_new">Nueva playlist</string>
+    <string name="playlist_new_empty">Crear playlist vacía</string>
+    <string name="playlist_new_empty_hint">Agrega canciones después</string>
+    <string name="playlist_new_import">Importar desde un archivo</string>
+    <string name="playlist_new_import_hint">M3U, M3U8, iTunes</string>
     <string name="playlists_empty">Todavía no tienes playlists.</string>
     <string name="playlist_empty">Esta playlist está vacía. Agrega canciones desde su menú (⋮) en Música, Buscar o un álbum.</string>
     <string name="playlist_name">Nombre</string>
@@ -248,4 +252,115 @@
     <string name="licenses_guava_description">Biblioteca de utilidades usada por Nezh y por Media3.</string>
     <string name="licenses_annotations_description">Anotaciones de código que llegan como dependencias de otras bibliotecas.</string>
     <string name="licenses_material_icons_description">Iconos de la interfaz, tomados de los iconos de Material Design (cada archivo de icono lo indica).</string>
+    <!-- Playlist import (P6) -->
+    <string name="playlists_import">Importar playlist</string>
+    <string name="action_import">Importar</string>
+    <string name="import_reading">Leyendo la playlist…</string>
+    <string name="import_creating">Creando la playlist…</string>
+    <plurals name="import_preview_total">
+        <item quantity="one">%1$d entrada</item>
+        <item quantity="many">%1$d entradas</item>
+        <item quantity="other">%1$d entradas</item>
+    </plurals>
+    <plurals name="import_preview_available">
+        <item quantity="one">%1$d encontrada automáticamente</item>
+        <item quantity="many">%1$d encontradas automáticamente</item>
+        <item quantity="other">%1$d encontradas automáticamente</item>
+    </plurals>
+    <plurals name="import_preview_title_artist">
+        <item quantity="one">%1$d encontrada solo por título y artista</item>
+        <item quantity="many">%1$d encontradas solo por título y artista</item>
+        <item quantity="other">%1$d encontradas solo por título y artista</item>
+    </plurals>
+    <plurals name="import_preview_unavailable">
+        <item quantity="one">%1$d no está en tu biblioteca (no se importa; aparece en el informe)</item>
+        <item quantity="many">%1$d no están en tu biblioteca (no se importan; aparecen en el informe)</item>
+        <item quantity="other">%1$d no están en tu biblioteca (no se importan; aparecen en el informe)</item>
+    </plurals>
+    <plurals name="import_preview_duplicates">
+        <item quantity="one">%1$d con un nombre de archivo que está en más de un lugar</item>
+        <item quantity="many">%1$d con un nombre de archivo que está en más de un lugar</item>
+        <item quantity="other">%1$d con un nombre de archivo que está en más de un lugar</item>
+    </plurals>
+    <string name="import_preview_reason">%1$d · %2$s</string>
+    <plurals name="import_preview_to_confirm_header">
+        <item quantity="one">Posibles coincidencias por confirmar · %1$d de %2$d seleccionada</item>
+        <item quantity="many">Posibles coincidencias por confirmar · %1$d de %2$d seleccionadas</item>
+        <item quantity="other">Posibles coincidencias por confirmar · %1$d de %2$d seleccionadas</item>
+    </plurals>
+    <string name="import_preview_suggestion_entry">Entrada %1$d, %2$s de %3$s</string>
+    <string name="import_preview_composite_credit">Crédito de artista compuesto: %1$s</string>
+    <string name="import_preview_dont_import">No importar</string>
+    <string name="import_preview_report_note">Después de importar podrás guardar un informe con los detalles.</string>
+    <string name="import_untitled_entry">Entrada sin nombre</string>
+    <string name="import_library_busy">Espera a que termine el escaneo de tu biblioteca y vuelve a importar.</string>
+    <string name="import_unreadable_file">No se pudo leer el archivo.</string>
+    <string name="import_rejected_unsupported">Nezh solo importa playlists M3U, M3U8 y TXT o XML de iTunes.</string>
+    <string name="import_rejected_too_large">El archivo supera los %1$d MB.</string>
+    <plurals name="import_rejected_too_many">
+        <item quantity="one">La playlist tiene más de %1$,d entrada.</item>
+        <item quantity="many">La playlist tiene más de %1$,d entradas.</item>
+        <item quantity="other">La playlist tiene más de %1$,d entradas.</item>
+    </plurals>
+    <string name="import_rejected_encoding">No se pudo identificar con seguridad la codificación del texto.</string>
+    <string name="import_rejected_hls">Es una playlist de streaming (HLS), no una lista de canciones.</string>
+    <string name="import_rejected_malformed">El archivo está dañado o no tiene el formato esperado.</string>
+    <string name="import_rejected_not_single">El archivo debe contener exactamente una playlist normal de iTunes.</string>
+    <string name="import_rejected_unsafe">El archivo contiene declaraciones XML que Nezh no acepta.</string>
+    <string name="import_failed">No se pudo importar la playlist.</string>
+    <string name="import_report_saved">Informe de importación guardado.</string>
+    <string name="import_report_not_saved">No se guardó el informe de importación. La playlist sí se importó.</string>
+    <string name="import_report_failed">No se pudo guardar el informe de importación. La playlist sí se importó.</string>
+    <string name="import_report_title">Reporte de importación de playlist</string>
+    <string name="import_report_playlist">Playlist</string>
+    <string name="import_report_source">Archivo</string>
+    <string name="import_report_count_total">Entradas</string>
+    <string name="import_report_count_available">En tu biblioteca</string>
+    <string name="import_report_count_unavailable">No están en tu biblioteca</string>
+    <string name="import_report_count_duplicates">Nombre de archivo en varios lugares</string>
+    <string name="import_report_unavailable_header">Entradas que no están en tu biblioteca</string>
+    <string name="import_report_duplicates_header">Entradas cuyo nombre de archivo está en más de un lugar</string>
+    <string name="import_report_location">Ubicación en el archivo</string>
+    <string name="import_report_file_name">Nombre de archivo</string>
+    <string name="import_report_reason">Motivo</string>
+    <string name="import_report_used">Usado</string>
+    <string name="import_report_not_used">No usado</string>
+    <string name="import_report_artist">Artista</string>
+    <string name="import_report_album">Álbum</string>
+    <string name="import_report_missing_tags">Falta para buscar por etiquetas</string>
+    <string name="import_report_same_tags">Mismo título, artista y álbum</string>
+    <string name="import_report_same_title_artist">Mismo título y artista</string>
+    <string name="import_report_title_artist_header">Entradas encontradas solo por título y artista (sin álbum para confirmar que es la misma grabación)</string>
+    <string name="import_report_confirmed_header">Entradas importadas tras confirmación (crédito de artista compuesto)</string>
+    <string name="import_report_composite_credit">Crédito de artista compuesto</string>
+    <string name="import_report_conflict_file">Archivo con este nombre</string>
+    <string name="import_report_conflicts">Etiquetas distintas (archivo ≠ tu biblioteca)</string>
+    <string name="import_report_suggestions">Nombres parecidos en tu biblioteca (solo sugerencias: NO se importaron, revísalos tú)</string>
+    <string name="import_report_suggestion_file">Archivo de la biblioteca</string>
+    <string name="import_report_suggestion_place">Ubicación</string>
+    <string name="import_report_suggestion_differences">Diferencias</string>
+    <string name="import_difference_track_number">número de pista</string>
+    <string name="import_difference_text_before_title">texto antes del título (¿un artista?)</string>
+    <string name="import_difference_extra_text">texto entre paréntesis (quizá otra versión)</string>
+    <string name="import_difference_case">mayúsculas y minúsculas</string>
+    <string name="import_difference_spacing_punctuation">espacios, guiones o puntuación</string>
+    <string name="import_difference_extension">extensión (otro formato)</string>
+    <string name="import_report_file_name_suggestion">%1$s - informe de importación.txt</string>
+    <string name="import_reason_remote">referencia remota (nunca se descarga)</string>
+    <string name="import_reason_empty_location">ubicación vacía</string>
+    <string name="import_reason_track_id_missing">elemento sin Track ID</string>
+    <string name="import_reason_track_id_unknown">el Track ID no está en el archivo</string>
+    <string name="import_reason_no_location">pista sin ubicación</string>
+    <string name="import_reason_no_file_name">no se pudo leer un nombre de archivo</string>
+    <string name="import_reason_not_in_library">ningún archivo con este nombre en tus carpetas de música</string>
+    <string name="import_reason_missing_tags">ningún archivo con este nombre, y falta el título, artista o álbum para buscar por etiquetas</string>
+    <string name="import_reason_no_tag_match">ningún archivo con este nombre, ni canción con el mismo título, artista y álbum</string>
+    <string name="import_reason_ambiguous_tags">ningún archivo con este nombre, y varias canciones tienen el mismo título, artista y álbum</string>
+    <string name="import_reason_tag_conflict">el archivo con este nombre tiene otro título, artista o álbum</string>
+    <string name="import_reason_no_title_artist_match">ningún archivo con este nombre, ni canción con el mismo título y artista</string>
+    <string name="import_reason_ambiguous_title_artist">ningún archivo con este nombre, y varias canciones tienen el mismo título y artista</string>
+    <string name="import_reason_suggestion_not_confirmed">posible coincidencia no confirmada</string>
+    <string name="import_field_title">título</string>
+    <string name="import_field_artist">artista</string>
+    <string name="import_field_album">álbum</string>
 </resources>

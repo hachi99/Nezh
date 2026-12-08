@@ -37,6 +37,11 @@ import com.hachicorp.nezh.library.Track
 import com.hachicorp.nezh.library.playlist.CoverImage
 import com.hachicorp.nezh.library.playlist.PlaylistResult
 import com.hachicorp.nezh.library.playlist.PlaylistStore
+import com.hachicorp.nezh.library.playlist.imports.ImportNotice
+import com.hachicorp.nezh.library.playlist.imports.ImportRejection
+import com.hachicorp.nezh.library.playlist.imports.MAX_IMPORT_BYTES
+import com.hachicorp.nezh.library.playlist.imports.MAX_IMPORT_ENTRIES
+import com.hachicorp.nezh.library.playlist.imports.PlaylistImporter
 import com.hachicorp.nezh.playback.playPlaylist
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlayerConnection
@@ -98,6 +103,15 @@ class MainActivity : ComponentActivity() {
                     scope.launch {
                         snackbarHostState.currentSnackbarData?.dismiss()
                         snackbarHostState.showSnackbar(text, duration = SnackbarDuration.Short)
+                    }
+                }
+
+                val importNotice by playlistImporter.notice.collectAsState()
+                val importNoticeText = importNotice?.let { importNoticeText(it) }
+                LaunchedEffect(importNotice) {
+                    if (importNoticeText != null) {
+                        playlistImporter.dismissNotice()
+                        notify(importNoticeText)
                     }
                 }
 
@@ -186,6 +200,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val playlistStore: PlaylistStore get() = (application as NezhApplication).playlists
+    private val playlistImporter: PlaylistImporter get() = (application as NezhApplication).playlistImporter
 
     /**
      * The Playlists actions. Edits run in the application's scope, so leaving a screen or the Activity
@@ -243,6 +258,7 @@ class MainActivity : ComponentActivity() {
             },
             onRemoveCover = { id -> edit({ playlistStore.setCover(id, null) }) },
             coverUri = { file -> Uri.fromFile(playlistStore.coverFile(file)).toString() },
+            importer = playlistImporter,
         )
     }
 
@@ -375,4 +391,24 @@ private fun noticeText(notice: LibraryNotice): String = when (notice) {
     is LibraryNotice.PermissionsLost ->
         pluralStringResource(R.plurals.notice_permissions_lost, notice.count, notice.count)
     LibraryNotice.SaveFailed -> stringResource(R.string.notice_save_failed)
+}
+
+@Composable
+private fun importNoticeText(notice: ImportNotice): String = when (notice) {
+    ImportNotice.LibraryBusy -> stringResource(R.string.import_library_busy)
+    ImportNotice.FileUnreadable -> stringResource(R.string.import_unreadable_file)
+    ImportNotice.CreateFailed -> stringResource(R.string.import_failed)
+    ImportNotice.ReportSaved -> stringResource(R.string.import_report_saved)
+    ImportNotice.ReportNotSaved -> stringResource(R.string.import_report_not_saved)
+    ImportNotice.ReportFailed -> stringResource(R.string.import_report_failed)
+    is ImportNotice.Rejected -> when (notice.reason) {
+        ImportRejection.UNSUPPORTED_FORMAT -> stringResource(R.string.import_rejected_unsupported)
+        ImportRejection.TOO_LARGE -> stringResource(R.string.import_rejected_too_large, MAX_IMPORT_BYTES / (1024 * 1024))
+        ImportRejection.TOO_MANY_ENTRIES -> pluralStringResource(R.plurals.import_rejected_too_many, MAX_IMPORT_ENTRIES, MAX_IMPORT_ENTRIES)
+        ImportRejection.UNREADABLE_ENCODING -> stringResource(R.string.import_rejected_encoding)
+        ImportRejection.HLS_PLAYLIST -> stringResource(R.string.import_rejected_hls)
+        ImportRejection.MALFORMED -> stringResource(R.string.import_rejected_malformed)
+        ImportRejection.NOT_A_SINGLE_PLAYLIST -> stringResource(R.string.import_rejected_not_single)
+        ImportRejection.UNSAFE_XML -> stringResource(R.string.import_rejected_unsafe)
+    }
 }

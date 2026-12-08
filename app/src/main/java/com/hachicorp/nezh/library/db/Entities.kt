@@ -199,7 +199,8 @@ data class PlaylistEntity(
  * One appearance of a track in a playlist: the same track may appear several times, each entry
  * with its own [entryId] and [position] (unique within its playlist). No foreign key to
  * [TrackEntity] on purpose: an entry whose track leaves the library stays, shown as unavailable from
- * its snapshots, and works again when the same track id comes back.
+ * its snapshots, and works again when the same track id comes back. An entry with no [trackId]
+ * (version 6: an imported song that was not in the library) is unavailable for good.
  */
 @Entity(
     tableName = "playlist_entries",
@@ -213,8 +214,8 @@ data class PlaylistEntryEntity(
     @PrimaryKey val entryId: String,
     val playlistId: String,
     val position: Long,
-    /** The track (TrackIdentity), matched exactly. */
-    val trackId: String,
+    /** The track (TrackIdentity), matched exactly; null: none (never matched later, see the class). */
+    val trackId: String?,
     // What the track was when added, shown while it is unavailable. Never updated afterwards.
     /** Track.title: the tag title, else the file-name title. */
     val titleSnapshot: String,
@@ -225,4 +226,6 @@ data class PlaylistEntryEntity(
     val albumOwnerSnapshot: String?,
     /** Epoch milliseconds. */
     val addedAt: Long,
+    /** The file name an imported entry named, extension included (version 6); null otherwise. */
+    val sourceFileName: String? = null,
 )

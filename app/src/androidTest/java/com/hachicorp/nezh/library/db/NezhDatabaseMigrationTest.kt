@@ -117,7 +117,7 @@ class NezhDatabaseMigrationTest {
             // And the library DAOs read the migrated data as before.
             assertEquals("Canción A", db.trackDao().getTrack("p::Music/a.mp3")?.title)
             assertEquals(2, db.folderDao().getAll().size)
-            assertEquals(5L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
         } finally {
             db.close()
         }
@@ -152,7 +152,7 @@ class NezhDatabaseMigrationTest {
         createVersion2WithData()
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(5L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
             assertEquals(
                 listOf(
                     // Was READ (1): PENDING (0) now, with its title, artist, album, cover... kept.
@@ -225,7 +225,7 @@ class NezhDatabaseMigrationTest {
         assertEquals("the version 3 file has data in every table", true, before.values.all { it.isNotEmpty() })
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(5L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
             before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT * FROM $table ORDER BY 1")) }
             assertEquals(emptyList<Any>(), db.rows("SELECT * FROM playlists"))
             assertEquals(emptyList<Any>(), db.rows("SELECT * FROM playlist_entries"))
@@ -290,8 +290,9 @@ class NezhDatabaseMigrationTest {
         assertEquals("the version 4 file has data in every table", true, before.values.all { it.isNotEmpty() })
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(5L, db.rows("PRAGMA user_version").single().single())
-            before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT * FROM $table ORDER BY 1")) }
+            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
+            // Version 6 adds a column to playlist_entries: compare the columns version 4 had.
+            before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT ${columnsBefore6(table)} FROM $table ORDER BY 1")) }
             assertEquals(
                 listOf(listOf("pa", "Viaje", -1024L, 111L, null, null), listOf("pb", "Mix", 2048L, 222L, null, null)),
                 db.rows("SELECT id, name, position, createdAt, description, coverFile FROM playlists ORDER BY position"),
@@ -309,6 +310,88 @@ class NezhDatabaseMigrationTest {
             assertThrows(SQLiteConstraintException::class.java) { dao.insertPlaylist(PlaylistEntity("pe", "Mix", 2048, 5)) }
             dao.deletePlaylist("pa")
             assertEquals("cascade", emptyList<Any>(), db.rows("SELECT * FROM playlist_entries"))
+        } finally {
+            db.close()
+        }
+    }
+
+    /** The columns of [table] before version 6: version 6 adds `sourceFileName` to playlist_entries. */
+    private fun columnsBefore6(table: String): String =
+        if (table == "playlist_entries") {
+            "entryId, playlistId, position, trackId, titleSnapshot, artistSnapshot, albumSnapshot, albumOwnerSnapshot, addedAt"
+        } else {
+            "*"
+        }
+
+    /** schemas/5.json on top of version 4: a playlist's description and cover, and Room's identity for version 5. */
+    private val version5Additions = buildList {
+        add("ALTER TABLE `playlists` ADD COLUMN `description` TEXT")
+        add("ALTER TABLE `playlists` ADD COLUMN `coverFile` TEXT")
+        add("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '03f43d92a689ca7e26e95ddb0caa8249')")
+    }
+
+    private fun createVersion5WithData() {
+        createVersion4WithData()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            version5Additions.forEach(db::execSQL)
+            db.execSQL("UPDATE playlists SET description = 'Para el camino', coverFile = '0f3a.jpg' WHERE id = 'pa'")
+            db.execSQL("INSERT INTO playlist_entries VALUES ('e3', 'pb', -2048, 'p::Music/a.mp3', 'Canción A', 'Artista', 'Álbum', 'Varios', 9)")
+            db.version = 5
+        }
+    }
+
+    private fun NezhDatabase.column(table: String, column: String): List<Any?> =
+        rows("PRAGMA table_info(`$table`)").single { it[1] == column }
+
+    /**
+     * Version 5 → 6 rebuilds playlist_entries so an entry may have no track (an imported song that is
+     * not in the library) and adds its source file name: every entry keeps every value it had (its
+     * track included) and gets no source file name; every other table is unchanged; the unique
+     * position, the track index, the foreign key and the cascade still hold.
+     */
+    @Test
+    fun version6LetsAnEntryHaveNoTrackAndKeepsEveryEntryAndTable() {
+        createVersion5WithData()
+        val tables = existingTables + "playlists" + "playlist_entries"
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+            tables.associateWith { table -> raw.rawQuery("SELECT * FROM $table ORDER BY 1", null).use(::rowsOf) }
+        }
+        assertEquals("the version 5 file has data in every table", true, before.values.all { it.isNotEmpty() })
+        val db = NezhDatabase.open(context, name)
+        try {
+            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
+            before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT ${columnsBefore6(table)} FROM $table ORDER BY 1")) }
+            assertEquals(listOf(null, null, null), db.rows("SELECT sourceFileName FROM playlist_entries").map { it.single() })
+            assertEquals("trackId may be null", 0L, db.column("playlist_entries", "trackId")[3])
+            assertEquals("titleSnapshot may not", 1L, db.column("playlist_entries", "titleSnapshot")[3])
+            assertEquals(emptyList<Any>(), db.rows("PRAGMA foreign_key_check"))
+
+            val dao = db.playlistDao()
+            assertEquals(
+                PlaylistEntryEntity("e1", "pa", 0, "p::Music/a.mp3", "Canción A", "Artista", "Álbum", "Varios", 7, sourceFileName = null),
+                dao.entry("e1"),
+            )
+            val imported = PlaylistEntryEntity("e4", "pa", 2048, null, "Lost song", "Nobody", null, null, 10, sourceFileName = "04 Lost song.mp3")
+            dao.insertEntries(listOf(imported))
+            assertEquals(imported, dao.entry("e4"))
+            assertEquals(listOf("e1", "e2", "e4"), dao.entries("pa").map { it.entryId })
+            assertEquals(listOf("e1", "e3"), db.rows("SELECT entryId FROM playlist_entries WHERE trackId = 'p::Music/a.mp3' ORDER BY 1").map { it.single() })
+            assertEquals(
+                "both indices are back",
+                listOf(listOf("index_playlist_entries_playlistId_position", 1L), listOf("index_playlist_entries_trackId", 0L)),
+                // Not SQLite's own index of the text primary key (sqlite_autoindex_…).
+                db.rows("PRAGMA index_list(`playlist_entries`)").map { listOf(it[1], it[2]) }
+                    .filter { (it[0] as String).startsWith("index_") }.sortedBy { it[0] as String },
+            )
+            // The unique position within a playlist, the foreign key and the cascade are those of version 5.
+            assertThrows(SQLiteConstraintException::class.java) {
+                dao.insertEntries(listOf(imported.copy(entryId = "e5")))
+            }
+            assertThrows(SQLiteConstraintException::class.java) {
+                dao.insertEntries(listOf(imported.copy(entryId = "e6", playlistId = "missing")))
+            }
+            dao.deletePlaylist("pa")
+            assertEquals("cascade", listOf("e3"), db.rows("SELECT entryId FROM playlist_entries").map { it.single() })
         } finally {
             db.close()
         }

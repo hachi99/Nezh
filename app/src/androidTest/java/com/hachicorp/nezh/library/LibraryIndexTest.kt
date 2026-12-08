@@ -159,6 +159,21 @@ class LibraryIndexTest {
         assertEquals(180_000L, state.tracks[0].durationMs)
     }
 
+    /**
+     * Each track's path inside its folder comes from the index, not from its display path: a folder
+     * name may itself contain "/" (playlist import resolves by this path).
+     */
+    @Test
+    fun everyTrackKnowsItsPathInsideItsFolderEvenIfTheFolderNameHasASlash() {
+        setTree("lib/a.mp3|1|1\nlib/Rock/Live/b.mp3|2|2")
+        val stack = newStack(FakePermissions(folderName = { "Music/Old" }))
+        val state = addAndScan(stack, "lib")
+        assertEquals(
+            setOf("a.mp3" to "Music/Old/a.mp3", "Rock/Live/b.mp3" to "Music/Old/Rock/Live/b.mp3"),
+            state.tracks.map { it.innerPath to it.relativePath }.toSet(),
+        )
+    }
+
     @Test
     fun libraryPersistsAndIsShownBeforeTheBackgroundScanFinishes() {
         setTree("lib/a.mp3|100|1\nlib/b.mp3|200|2\nlib/c.mp3|300|3")

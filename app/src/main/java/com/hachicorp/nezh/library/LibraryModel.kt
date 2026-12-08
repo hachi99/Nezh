@@ -59,6 +59,11 @@ data class Track(
     val year: Int? = null,
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
+    /**
+     * Path inside its authorized folder: "<subdirectories>/<file name>" (the index's innerPath; not
+     * stored again). It defaults to [relativePath] without the folder name.
+     */
+    val innerPath: String = relativePath.substringAfter('/'),
 ) {
     val uri: Uri get() = documentUri.toUri()
 

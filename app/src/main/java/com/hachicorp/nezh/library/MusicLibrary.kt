@@ -433,6 +433,7 @@ class MusicLibrary(
                 documentUri = row.documentUri,
                 title = resolveTitle(row.title, fileTitle) ?: fileTitle,
                 relativePath = "${entity.name}/${row.innerPath}",
+                innerPath = row.innerPath,
                 folder = folder.key,
                 fileTitle = fileTitle,
                 tagTitle = row.title,

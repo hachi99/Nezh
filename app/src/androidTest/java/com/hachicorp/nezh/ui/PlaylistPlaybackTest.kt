@@ -19,6 +19,10 @@ import com.hachicorp.nezh.library.db.PlaylistEntryEntity
 import com.hachicorp.nezh.library.playlist.PlayableQueue
 import com.hachicorp.nezh.library.playlist.PlaylistResult
 import com.hachicorp.nezh.library.playlist.PlaylistStore
+import com.hachicorp.nezh.library.playlist.imports.LibraryFileIndex
+import com.hachicorp.nezh.library.playlist.imports.ParseResult
+import com.hachicorp.nezh.library.playlist.imports.importPreviewOf
+import com.hachicorp.nezh.library.playlist.imports.parsePlaylistFile
 import com.hachicorp.nezh.library.playlist.testCoverFiles
 import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlaybackService
@@ -218,6 +222,32 @@ class PlaylistPlaybackTest {
         }
         assertEquals(before, queueEntryIds())
         assertEquals(listOf("Alpha", "Bravo", "Charlie"), queueTitles())
+    }
+
+    /**
+     * An imported playlist (the real path: file → parser → resolver → createImported) holds only the
+     * songs found, in the file's order with its repeats, and plays like any other: nothing is skipped.
+     */
+    @Test
+    fun anImportedPlaylistHoldsAndPlaysOnlyTheSongsFound() {
+        val m3u = "#EXTM3U\nC:\\Music\\Alpha.mp3\n/sdcard/Gone.mp3\nAlpha.mp3\nhttp://radio/stream\nBravo.mp3\n".toByteArray()
+        val parsed = (parsePlaylistFile("Mix.m3u", m3u) as ParseResult.Parsed).playlist
+        val index = LibraryFileIndex.of(listOf(folder to "pl"), library.values.toList())
+        val preview = importPreviewOf("Mix.m3u", parsed, index)
+        assertEquals(listOf(5, 3, 2), listOf(preview.total, preview.available, preview.unavailable.size))
+        val id = (runBlocking { store.createImported(preview.proposedName, preview.entries) } as PlaylistResult.Created).id
+        val entries = runBlocking { store.entries(id) }
+        assertEquals(listOf("Alpha.mp3", "Alpha.mp3", "Bravo.mp3"), entries.map { it.sourceFileName })
+        assertEquals(listOf(a.id, a.id, b.id), entries.map { it.trackId })
+
+        val queue = play(entries, start = entries[1], count = 3)
+        assertEquals(listOf("Alpha", "Alpha", "Bravo"), queueTitles())
+        assertEquals("the second Alpha plays", 1, onMain { watcher.currentMediaItemIndex })
+        assertEquals("nothing to skip", 0, queue.skipped)
+
+        // Edited like any playlist.
+        runBlocking { store.moveEntry(entries[2].entryId, afterEntryId = null) }
+        assertEquals(listOf(entries[2], entries[0], entries[1]).map { it.entryId }, runBlocking { store.entries(id) }.map { it.entryId })
     }
 
     /** As if the process died after playing a playlist: the session comes back paused, same entries. */

@@ -53,6 +53,26 @@ class StringResourcesTest {
         }
     }
 
+    /**
+     * Importing keeps only the songs found: the others are never playlist entries, only listed in
+     * the report. No import text may say otherwise, and the preview says where they go.
+     */
+    @Test
+    fun theImportTextsSaySongsNotFoundAreOnlyInTheReport() {
+        val stale = Regex("""kept|retain|unavailable entr|conserv|entradas? no disponibles?""", RegexOption.IGNORE_CASE)
+        for (texts in listOf(english, spanish)) {
+            val importTexts = texts.strings.filterKeys { it.startsWith("import_") || it.startsWith("playlist_new_") }.values +
+                texts.plurals.filterKeys { it.startsWith("import_") }.values.flatMap { it.values }
+            importTexts.forEach { assertTrue("stale import text: $it", !stale.containsMatchIn(it)) }
+        }
+        english.plurals.getValue("import_preview_unavailable").values.forEach {
+            assertTrue(it, "not imported" in it && "report" in it)
+        }
+        spanish.plurals.getValue("import_preview_unavailable").values.forEach {
+            assertTrue(it, "no se import" in it && "informe" in it)
+        }
+    }
+
     @Test
     fun noTextIsEmpty() {
         (english.strings + spanish.strings).forEach { (name, text) -> assertTrue("$name is empty", text.isNotBlank()) }

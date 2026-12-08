@@ -37,6 +37,7 @@ import com.hachicorp.nezh.library.LibraryState
 import com.hachicorp.nezh.library.TitleOrder
 import com.hachicorp.nezh.library.Track
 import com.hachicorp.nezh.library.db.NezhDatabase
+import com.hachicorp.nezh.library.db.PlaylistEntryEntity
 import com.hachicorp.nezh.library.playlist.PlaylistResult
 import com.hachicorp.nezh.library.playlist.PlaylistStore
 import com.hachicorp.nezh.library.playlist.testCoverFiles
@@ -469,6 +470,41 @@ class PlaylistScreensUiTest {
         songOptions("Alpha")
         tap(uiText(R.string.action_play_next))
         assertEquals(listOf("next Alpha"), queued)
+    }
+
+    /** An entry with no track at all (an imported song that was not in the library), twice. */
+    @Test
+    fun anEntryWithoutATrackIsShownFromItsSnapshotAndOnlyGivesANotice() {
+        val id = seed("Mix", alpha)
+        val after = db.playlistDao().maxEntryPosition(id)!!
+        db.playlistDao().insertEntries(
+            listOf(
+                PlaylistEntryEntity("lost-1", id, after + 1024, null, "Lost song", "Nobody", "Lost", null, 1, sourceFileName = "Lost song.mp3"),
+                PlaylistEntryEntity("lost-2", id, after + 2048, null, "Lost song", "Nobody", "Lost", null, 2, sourceFileName = "Lost song.mp3"),
+            )
+        )
+        show()
+        tab(R.string.section_playlists)
+        waitFor("Mix")
+        tap("Mix")
+        waitFor("Lost song")
+        assertEquals("both appearances are shown", 2, compose.onAllNodes(hasText("Lost song") and hasAnyAncestor(hasScrollToIndexAction())).fetchSemanticsNodes().size)
+        assertTrue(shown(uiText(R.string.track_unavailable) + " · Nobody · Lost"))
+        compose.onAllNodes(hasText("Lost song") and hasAnyAncestor(hasScrollToIndexAction()))[0].performClick()
+        compose.onAllNodes(hasContentDescription(uiText(R.string.action_track_options, "Lost song")))[1].performClick()
+        tap(uiText(R.string.action_play_next))
+        compose.onAllNodes(hasContentDescription(uiText(R.string.action_track_options, "Lost song")))[0].performClick()
+        tap(uiText(R.string.action_add_to_queue))
+        assertEquals(listOf("unavailable", "unavailable", "unavailable"), notices)
+        assertEquals("nothing played or queued", emptyList<Any>(), played + queued)
+
+        // Selected alone, it cannot be added to another playlist: only a notice.
+        select()
+        compose.onAllNodes(hasText("Lost song") and hasAnyAncestor(hasScrollToIndexAction()))[1].performClick()
+        waitFor(selectedCount(1))
+        tap(uiText(R.string.action_add_to_playlist))
+        assertEquals(listOf("unavailable", "unavailable", "unavailable", "unavailable"), notices)
+        assertEquals("the playlist is unchanged", listOf("Alpha", "Lost song", "Lost song"), entryTitles("Mix"))
     }
 
     @Test

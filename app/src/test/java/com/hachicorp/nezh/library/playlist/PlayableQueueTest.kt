@@ -12,8 +12,8 @@ class PlayableQueueTest {
     private val folder = FolderKey("p", "Music")
     private fun track(id: String) = Track(id = id, documentUri = "content://p/$id", title = id, relativePath = "Music/$id", folder = folder)
     private var n = 0
-    private fun entry(trackId: String) =
-        PlaylistEntryEntity("e${n++}", "pl", n * 1024L, trackId, trackId, null, null, null, 0)
+    private fun entry(trackId: String?) =
+        PlaylistEntryEntity("e${n++}", "pl", n * 1024L, trackId, trackId ?: "Untitled", null, null, null, 0)
 
     private val a = track("a")
     private val b = track("b")
@@ -57,6 +57,15 @@ class PlayableQueueTest {
         val queue = playableQueue(emptyList(), library)
         assertEquals(emptyList<Track>(), queue.tracks)
         assertEquals(0, queue.skipped)
+    }
+
+    @Test
+    fun entriesWithoutATrackAreSkippedAndCountedAndCannotBeTheStart() {
+        val entries = listOf(entry(null), entry("a"), entry(null), entry("b"))
+        val queue = playableQueue(entries, library, startEntryId = entries[2].entryId)
+        assertEquals(listOf(a, b), queue.tracks)
+        assertEquals("an entry without a track is not available: start at the first", 0, queue.startIndex)
+        assertEquals(2, queue.skipped)
     }
 
     @Test

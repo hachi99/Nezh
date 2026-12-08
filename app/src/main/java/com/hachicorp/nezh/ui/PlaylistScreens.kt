@@ -67,6 +67,7 @@ import com.hachicorp.nezh.library.Track
 import com.hachicorp.nezh.library.db.PlaylistEntryEntity
 import com.hachicorp.nezh.library.db.PlaylistSummary
 import com.hachicorp.nezh.library.playlist.MAX_DESCRIPTION_LENGTH
+import com.hachicorp.nezh.library.playlist.imports.PlaylistImporter
 import com.hachicorp.nezh.library.playlist.limitDescription
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -109,6 +110,8 @@ data class PlaylistActions(
     val onRemoveCover: (playlistId: String) -> Unit = {},
     /** The URI ArtworkImage shows a playlist's cover file (`coverFile`) from. */
     val coverUri: (coverFile: String) -> String? = { null },
+    /** «Importar playlist» (app-wide, see PlaylistImport); null: not offered. */
+    val importer: PlaylistImporter? = null,
 )
 
 /**
@@ -135,24 +138,30 @@ internal fun PlaylistsSection(
     val playlists by remember { actions.observePlaylists() }.collectAsState(initial = null)
     val open = openId?.let { id -> playlists?.firstOrNull { it.id == id } }
     if (open != null) seenId = open.id
+    // An imported playlist is opened like a new one, even if the Activity was recreated meanwhile.
+    val startImport = actions.importer?.let { importer -> rememberPlaylistImport(importer, onOpen = { openId = it }) }
     Box(modifier) {
         when {
             open != null -> PlaylistPage(open, library, currentMediaId, backEnabled, actions, onPlayNext, onAddToQueue, onAddToPlaylist, onBack = { openId = null })
             // Deleted meanwhile: back to the list (or, just created or still loading, wait for it).
             openId != null -> if (playlists != null && seenId == openId) LaunchedEffect(openId) { openId = null }
             // «Nueva playlist» at once; the playlists (and «none yet») once read.
-            else -> PlaylistList(playlists, actions, onOpen = { openId = it })
+            else -> PlaylistList(playlists, actions, onImport = startImport, onOpen = { openId = it })
         }
     }
 }
 
 // --- The list -----------------------------------------------------------------------------------
 
-/** The playlists in their order (null: not read yet), after «Nueva playlist». */
+/**
+ * The playlists in their order (null: not read yet), after «Nueva playlist». That offers an empty
+ * playlist (named here) or, when [onImport] is given, importing one from a file.
+ */
 @Composable
-private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistActions, onOpen: (String) -> Unit) {
+private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistActions, onImport: (() -> Unit)?, onOpen: (String) -> Unit) {
     val playlists = loaded.orEmpty()
     val separator = MaterialTheme.colorScheme.outlineVariant
+    var choosing by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<PlaylistSummary?>(null) }
     var deleting by remember { mutableStateOf<PlaylistSummary?>(null) }
@@ -169,7 +178,7 @@ private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistAction
     }
     LazyColumn(state = listState, userScrollEnabled = !reorder.dragging, modifier = Modifier.fillMaxSize().then(reorder.gestures)) {
         item(key = "new", contentType = "action") {
-            ActionRow(stringResource(R.string.playlists_new), separator) { creating = true }
+            ActionRow(stringResource(R.string.playlists_new), separator) { if (onImport != null) choosing = true else creating = true }
         }
         if (loaded != null && shown.isEmpty()) {
             item(key = "empty", contentType = "empty") { Hint(stringResource(R.string.playlists_empty)) }
@@ -194,6 +203,13 @@ private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistAction
         }
     }
 
+    if (choosing && onImport != null) {
+        NewPlaylistDialog(
+            onEmpty = { choosing = false; creating = true },
+            onImport = { choosing = false; onImport() },
+            onDismiss = { choosing = false },
+        )
+    }
     if (creating) {
         NameDialog(R.string.playlists_new, R.string.playlist_create, initial = "", onDismiss = { creating = false }) { name ->
             creating = false
@@ -281,7 +297,7 @@ private fun PlaylistPage(
                 }
                 SelectionAction(selection, R.string.action_add_to_playlist) {
                     // Only songs in the library can be added; unavailable entries are left out.
-                    val tracks = selection.chosen(loaded) { it.entryId }.mapNotNull { tracksById[it.trackId] }
+                    val tracks = selection.chosen(loaded) { it.entryId }.mapNotNull { it.trackId?.let(tracksById::get) }
                     if (tracks.isEmpty()) actions.onUnavailable() else onAddToPlaylist(tracks)
                     selection.end()
                 }
@@ -326,7 +342,7 @@ private fun PlaylistPage(
             }
             items(count = shown.size, key = { it }, contentType = { "entry" }) { slot ->
                 val entry = shown[reorder.sourceAt(slot)]
-                val track = tracksById[entry.trackId]
+                val track = entry.trackId?.let(tracksById::get)
                 val unavailable = actions.onUnavailable
                 val play = { if (track == null) unavailable() else actions.onPlay(playlist.id, entry.entryId) }
                 SongRow(
@@ -395,10 +411,11 @@ private fun PageCover(side: Dp, coverUri: String?, editable: Boolean, onPick: ()
 
 /**
  * What an unavailable entry shows: its snapshot, shaped as a track for [SongRow]. Display only: it is
- * never played (an unavailable entry only shows a notice).
+ * never played (an unavailable entry only shows a notice). An entry without a track is named by its
+ * own entry id, which no library track has.
  */
 private fun PlaylistEntryEntity.snapshotTrack() = Track(
-    id = trackId,
+    id = trackId ?: entryId,
     documentUri = "",
     title = titleSnapshot,
     relativePath = "",
@@ -451,6 +468,24 @@ internal fun AddToPlaylistDialog(tracks: List<Track>, actions: PlaylistActions, 
 
 // --- Shared pieces ------------------------------------------------------------------------------
 
+/** «Nueva playlist»: an empty one ([onEmpty], named next) or one imported from a file ([onImport], named in its preview). */
+@Composable
+private fun NewPlaylistDialog(onEmpty: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit) {
+    val separator = MaterialTheme.colorScheme.outlineVariant
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.playlists_new)) },
+        text = {
+            Column {
+                ActionRow(stringResource(R.string.playlist_new_empty), separator, stringResource(R.string.playlist_new_empty_hint), onEmpty)
+                ActionRow(stringResource(R.string.playlist_new_import), separator, stringResource(R.string.playlist_new_import_hint), onImport)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
 /** A name for a playlist: never blank (the action is disabled until there is one). */
 @Composable
 private fun NameDialog(title: Int, confirm: Int, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
@@ -497,10 +532,10 @@ private fun DescriptionDialog(initial: String, onDismiss: () -> Unit, onConfirm:
 
 /** An action row shaped like a song row, as «Aleatorio» is: the playlist icon on an accent square. */
 @Composable
-private fun ActionRow(label: String, separator: Color, onClick: () -> Unit) {
+private fun ActionRow(label: String, separator: Color, subtitle: String? = null, onClick: () -> Unit) {
     CoverRow(
         title = label,
-        subtitle = null,
+        subtitle = subtitle,
         separator = separator,
         onClick = onClick,
         modifier = Modifier.semantics { role = Role.Button },

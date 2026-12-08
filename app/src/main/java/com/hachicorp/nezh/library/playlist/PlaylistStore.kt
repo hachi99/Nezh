@@ -66,14 +66,25 @@ class PlaylistStore(
     suspend fun create(name: String): PlaylistResult = createWithTracks(name, emptyList())
 
     /** A playlist named [name], last, with [tracks] in that order. */
-    suspend fun createWithTracks(name: String, tracks: List<Track>): PlaylistResult {
+    suspend fun createWithTracks(name: String, tracks: List<Track>): PlaylistResult =
+        createWith(name, tracks) { playlistId, track, position, now -> entryOf(playlistId, track, position, now) }
+
+    /**
+     * A playlist imported from a file: named [name], last, with [entries] (the songs found) in the file's
+     * order (repeats are separate entries). Created whole or not at all, like any other.
+     */
+    suspend fun createImported(name: String, entries: List<PlaylistImportEntry>): PlaylistResult =
+        createWith(name, entries) { playlistId, entry, position, now -> entry.toRow(playlistId, position, now) }
+
+    /** A playlist named [name], last, with one entry per item ([row]), in one transaction. */
+    private suspend fun <T> createWith(name: String, items: List<T>, row: (String, T, Long, Long) -> PlaylistEntryEntity): PlaylistResult {
         val clean = name.trim().ifEmpty { return PlaylistResult.InvalidName }
         return write {
             val id = UUID.randomUUID().toString()
             val position = append(playlists, 1).single()
             dao.insertPlaylist(PlaylistEntity(id, clean, position, createdAt = clock()))
-            if (tracks.isNotEmpty()) insertEntries(id, tracks)
-            PlaylistResult.Created(id, added = tracks.size)
+            if (items.isNotEmpty()) insertEntries(id, items, row)
+            PlaylistResult.Created(id, added = items.size)
         }
     }
 
@@ -164,7 +175,7 @@ class PlaylistStore(
         if (tracks.isEmpty()) return PlaylistResult.Unchanged
         return write {
             if (dao.playlist(playlistId) == null) return@write PlaylistResult.Stale
-            insertEntries(playlistId, tracks)
+            insertEntries(playlistId, tracks) { id, track, position, now -> entryOf(id, track, position, now) }
             PlaylistResult.Done(tracks.size)
         }
     }
@@ -180,11 +191,12 @@ class PlaylistStore(
         move(EntriesOf(entry.playlistId), entryId, afterEntryId)
     }
 
-    private fun insertEntries(playlistId: String, tracks: List<Track>) {
-        val positions = append(EntriesOf(playlistId), tracks.size)
+    /** One entry per item ([row]: playlist id, item, position, now) at the end of the playlist, in their order. */
+    private fun <T> insertEntries(playlistId: String, items: List<T>, row: (String, T, Long, Long) -> PlaylistEntryEntity) {
+        val positions = append(EntriesOf(playlistId), items.size)
         val now = clock()
-        tracks.zip(positions).chunked(MAX_QUERY_ARGS).forEach { chunk ->
-            dao.insertEntries(chunk.map { (track, position) -> entryOf(playlistId, track, position, now) })
+        items.zip(positions).chunked(MAX_QUERY_ARGS).forEach { chunk ->
+            dao.insertEntries(chunk.map { (item, position) -> row(playlistId, item, position, now) })
         }
     }
 
@@ -295,6 +307,16 @@ class PlaylistStore(
         /** Below SQLite's oldest limit of 999 arguments per statement (API 23), as in MusicLibrary. */
         const val MAX_QUERY_ARGS = 500
     }
+}
+
+/**
+ * One entry of a playlist being imported ([PlaylistStore.createImported]): a song found in the library,
+ * with the name of the file the source named ([sourceFileName], extension included). Songs the library
+ * does not have are never entries: they are only reported.
+ */
+data class PlaylistImportEntry(val track: Track, val sourceFileName: String) {
+    fun toRow(playlistId: String, position: Long, addedAt: Long): PlaylistEntryEntity =
+        entryOf(playlistId, track, position, addedAt).copy(sourceFileName = sourceFileName)
 }
 
 /** A new appearance of [track] at [position], with what the track is now as its snapshot. */

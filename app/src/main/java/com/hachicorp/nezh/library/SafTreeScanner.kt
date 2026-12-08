@@ -164,8 +164,9 @@ class SafTreeScanner(private val resolver: ContentResolver) {
         id = TrackIdentity.of(key.authority, documentId),
         documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId).toString(),
         title = titleFromDisplayName(displayName),
-        relativePath = "$folderName/$relativeDir$displayName",
+        relativePath = "$folderName/$innerPath",
         folder = key,
+        innerPath = innerPath,
     )
 
     /**

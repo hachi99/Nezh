@@ -13,7 +13,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Since version 2 it also keeps the last playback session (queue, position, shuffle, repeat), so
  * it can be restored after the process dies or the phone restarts. Since version 3 tracks also
  * keep their album artist, genre, year, and track and disc numbers. Since version 4 it keeps the
- * user's playlists, and since version 5 a playlist's description and cover file.
+ * user's playlists, since version 5 a playlist's description and cover file, and since version 6
+ * playlist entries without a track (imported songs not in the library) and their source file name.
  */
 @Database(
     entities = [
@@ -21,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaybackSessionEntity::class, PlaybackQueueEntryEntity::class,
         PlaylistEntity::class, PlaylistEntryEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class NezhDatabase : RoomDatabase() {
@@ -40,7 +41,7 @@ abstract class NezhDatabase : RoomDatabase() {
             } else {
                 Room.databaseBuilder(context.applicationContext, NezhDatabase::class.java, name)
             }
-            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
         }
 
         /**
@@ -112,6 +113,36 @@ abstract class NezhDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `playlists` ADD COLUMN `description` TEXT")
                 db.execSQL("ALTER TABLE `playlists` ADD COLUMN `coverFile` TEXT")
+            }
+        }
+
+        /**
+         * Version 6 lets a playlist entry have no track and adds its source file name (null for the
+         * entries that existed). SQLite cannot drop a NOT NULL constraint, so `playlist_entries` is
+         * rebuilt: created anew with the SQL Room exported for version 6 (schemas/6.json), every row
+         * copied with all its values, the old table dropped, the new one renamed, and its indices
+         * created again. No table references `playlist_entries`; nothing else is touched.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `playlist_entries_new` (`entryId` TEXT NOT NULL, `playlistId` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, `trackId` TEXT, `titleSnapshot` TEXT NOT NULL, `artistSnapshot` TEXT, " +
+                        "`albumSnapshot` TEXT, `albumOwnerSnapshot` TEXT, `addedAt` INTEGER NOT NULL, `sourceFileName` TEXT, " +
+                        "PRIMARY KEY(`entryId`), FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "INSERT INTO `playlist_entries_new` (`entryId`, `playlistId`, `position`, `trackId`, `titleSnapshot`, " +
+                        "`artistSnapshot`, `albumSnapshot`, `albumOwnerSnapshot`, `addedAt`) " +
+                        "SELECT `entryId`, `playlistId`, `position`, `trackId`, `titleSnapshot`, `artistSnapshot`, `albumSnapshot`, " +
+                        "`albumOwnerSnapshot`, `addedAt` FROM `playlist_entries`"
+                )
+                db.execSQL("DROP TABLE `playlist_entries`")
+                db.execSQL("ALTER TABLE `playlist_entries_new` RENAME TO `playlist_entries`")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_playlist_entries_playlistId_position` ON `playlist_entries` (`playlistId`, `position`)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_entries_trackId` ON `playlist_entries` (`trackId`)")
             }
         }
     }
