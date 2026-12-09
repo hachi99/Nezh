@@ -102,7 +102,7 @@
     <!-- Library -->
     <string name="library_empty_no_folders">Choose one or more music folders to build your library. Nezh will only read those folders and their subfolders.</string>
     <string name="library_empty_no_tracks">No audio files were found in the authorized folders.</string>
-    <string name="library_scanning">Looking for music…</string>
+    <string name="library_scanning">Scanning library…</string>
     <plurals name="library_track_count">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

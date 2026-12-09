@@ -105,7 +105,7 @@
     <!-- Library -->
     <string name="library_empty_no_folders">Elige una o varias carpetas de música para construir tu biblioteca. Nezh solo leerá esas carpetas y sus subcarpetas.</string>
     <string name="library_empty_no_tracks">No se encontraron archivos de audio en las carpetas autorizadas.</string>
-    <string name="library_scanning">Buscando música…</string>
+    <string name="library_scanning">Escaneando biblioteca…</string>
     <plurals name="library_track_count">
         <item quantity="one">%1$d canción</item>
         <item quantity="many">%1$d canciones</item>

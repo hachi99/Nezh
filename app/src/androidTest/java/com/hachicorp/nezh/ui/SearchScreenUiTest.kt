@@ -2,28 +2,39 @@ package com.hachicorp.nezh.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hachicorp.nezh.R
@@ -102,6 +113,83 @@ class SearchScreenUiTest {
     private fun songs(n: Int) = context.resources.getQuantityString(R.plurals.library_track_count, n, n)
     private fun waitForText(text: String) =
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    // --- Room for the results ----------------------------------------------------------------------
+
+    /** 30 matches for "grupo": "Canción 01" … "Canción 30". */
+    private val many = (1..30).map { track("Canción %02d".format(it), "Grupo") }
+
+    private fun showSearchIn(width: Dp, height: Dp) {
+        compose.setContent {
+            NezhTheme {
+                Box(Modifier.requiredSize(width, height).testTag("area")) {
+                    SearchScreen(
+                        library = library.copy(tracks = many),
+                        currentMediaId = null,
+                        playMatches = true,
+                        onPlayMatchesChange = {},
+                        onPlayTracks = { _, _ -> },
+                        onPlayNext = {},
+                        onAddToQueue = {},
+                    )
+                }
+            }
+        }
+        field().performTextInput("grupo")
+        waitForText(songs(30))
+    }
+
+    private fun results() = compose.onNode(hasScrollToNodeAction())
+    private fun bounds(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+
+    /** The songs whose whole row is inside the area. */
+    private fun wholeSongsShown(): Int {
+        val area = compose.onNodeWithTag("area").fetchSemanticsNode().boundsInRoot
+        return many.count { song ->
+            val row = compose.onAllNodesWithText(song.title).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+            row != null && row.top >= area.top && row.bottom <= area.bottom
+        }
+    }
+
+    /**
+     * A short area (Buscar on a phone in landscape): the field and the checkbox scroll with the
+     * results, so whole songs fit, the last one can be reached, and the field comes back.
+     */
+    @Test
+    fun aShortAreaScrollsTheFieldAwayToLeaveRoomForTheResults() {
+        showSearchIn(400.dp, 190.dp)
+        results().performScrollToNode(hasText("Canción 30"))
+        assertTrue("whole songs shown: ${wholeSongsShown()}", wholeSongsShown() >= 2)
+        results().performScrollToNode(hasSetTextAction())
+        field().assertIsDisplayed()
+        checkbox().assertIsDisplayed()
+    }
+
+    /** Selecting in a short area: the selection bar and its action stay shown while the results scroll. */
+    @Test
+    fun aShortAreaKeepsTheSelectionBarShown() {
+        showSearchIn(400.dp, 190.dp)
+        results().performScrollToNode(hasText(uiText(R.string.action_select)))
+        compose.onNodeWithText(uiText(R.string.action_select)).performClick()
+        results().performScrollToNode(hasText("Canción 30"))
+        compose.onNodeWithText("Canción 30").performClick()
+        compose.onNodeWithText(uiText(R.string.action_add_to_playlist)).assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription(uiText(R.string.action_cancel)).assertIsDisplayed()
+    }
+
+    /** A tall area (portrait): as before, the field and the checkbox stay in place while the results scroll. */
+    @Test
+    fun aTallAreaKeepsTheFieldAndTheCheckboxInPlace() {
+        showSearchIn(400.dp, 700.dp)
+        val fieldTop = field().fetchSemanticsNode().boundsInRoot.top
+        val checkboxTop = topOf(uiText(R.string.search_play_matches))
+        results().performScrollToNode(hasText("Canción 30"))
+        compose.onNodeWithText("Canción 30").assertIsDisplayed()
+        field().assertIsDisplayed()
+        assertEquals(fieldTop, field().fetchSemanticsNode().boundsInRoot.top)
+        assertEquals(checkboxTop, topOf(uiText(R.string.search_play_matches)))
+        assertTrue("the count stays above the results", bounds(songs(30)).bottom <= bounds("Canción 30").top)
+    }
 
     @Test
     fun theFieldIsNotFocusedOnEntryAndThePromptIsShown() {

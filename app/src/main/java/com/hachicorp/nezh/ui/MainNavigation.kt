@@ -32,7 +32,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hachicorp.nezh.R
@@ -159,6 +163,44 @@ internal fun SectionBar(sections: List<Section>, selected: Section, onSelect: (S
                 ) {
                     sections.forEachIndexed { i, section -> Row(Modifier.width(itemWidth)) { Item(section, labels[i]) } }
                 }
+            }
+        }
+    }
+}
+
+/** The rail's width (Material's navigation rail). */
+private val RailWidth = 80.dp
+
+/** Narrowest the content may be beside the rail: a phone's width in portrait. */
+private val RailMinContentWidth = 360.dp
+
+/**
+ * Whether the sections go in a rail at the left ([SectionRail]) instead of the bar at the bottom:
+ * in an area wider than tall (height is what is short) that, without the rail, still leaves the
+ * content [RailMinContentWidth]. A narrow window keeps the bar.
+ */
+internal fun useNavigationRail(width: Dp, height: Dp): Boolean = width > height && width - RailWidth >= RailMinContentWidth
+
+/**
+ * The bar's sections in a rail at the left: the same [sections], order, icons, whole labels and
+ * selection as [SectionBar], for areas where height is short ([useNavigationRail]). When they do
+ * not fit the height, the rail scrolls, as the bar does sideways.
+ */
+@Composable
+internal fun SectionRail(sections: List<Section>, selected: Section, onSelect: (Section) -> Unit, modifier: Modifier = Modifier) {
+    val labels = sections.map { stringResource(it.label) }
+    // The window insets are already applied by the Scaffold around the whole screen; the bar's
+    // colour, so both look the same.
+    NavigationRail(modifier = modifier, containerColor = NavigationBarDefaults.containerColor, windowInsets = WindowInsets(0, 0, 0, 0)) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            sections.forEachIndexed { i, section ->
+                NavigationRailItem(
+                    selected = section == selected,
+                    onClick = { onSelect(section) },
+                    icon = { Icon(painterResource(section.icon), contentDescription = null) },
+                    label = { BarLabel(labels[i]) },
+                    alwaysShowLabel = true,
+                )
             }
         }
     }

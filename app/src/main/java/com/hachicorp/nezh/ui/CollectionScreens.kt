@@ -294,6 +294,7 @@ private fun AlbumPage(
     val separator = MaterialTheme.colorScheme.outlineVariant
     val unknownArtist = stringResource(R.string.unknown_artist)
     val selection = rememberSongSelection()
+    KeepSelectionWithin(selection, shown) { it.id }
     Column(Modifier.fillMaxSize()) {
         if (selection.active) {
             SelectionBar(selection, backEnabled) {

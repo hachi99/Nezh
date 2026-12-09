@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -67,9 +70,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hachicorp.nezh.R
 import com.hachicorp.nezh.library.LibraryState
+import com.hachicorp.nezh.playback.ConnectionStatus
 import com.hachicorp.nezh.playback.PlaybackUiState
 import com.hachicorp.nezh.playback.TechnicalInfo
 import com.hachicorp.nezh.playback.duration
@@ -149,24 +154,28 @@ internal fun MiniPlayerBar(playback: PlaybackUiState, actions: PlayerActions, on
             }
         }
         val accent = MaterialTheme.colorScheme.primary
-        IconButton(onClick = actions.onPrevious) {
-            Icon(painterResource(R.drawable.ic_skip_previous), stringResource(R.string.action_previous), tint = accent)
+        // Until the player is connected (a reconnection shows the last known state), nothing can be
+        // sent to it: the controls are disabled, in their own disabled color.
+        val connected = playback.connection == ConnectionStatus.CONNECTED
+        IconButton(onClick = actions.onPrevious, enabled = connected) {
+            Icon(painterResource(R.drawable.ic_skip_previous), stringResource(R.string.action_previous), tint = if (connected) accent else LocalContentColor.current)
         }
-        IconButton(onClick = actions.onPlayPause) {
+        IconButton(onClick = actions.onPlayPause, enabled = connected) {
             Icon(
                 painterResource(if (playback.showPlayButton) R.drawable.ic_play else R.drawable.ic_pause),
                 stringResource(if (playback.showPlayButton) R.string.action_play else R.string.action_pause),
-                tint = accent,
+                tint = if (connected) accent else LocalContentColor.current,
                 modifier = Modifier.size(32.dp),
             )
         }
         // As in Now Playing: only when the player has somewhere to go next.
-        IconButton(onClick = actions.onNext, enabled = playback.canSkipToNext, modifier = Modifier.padding(end = 4.dp)) {
+        val canNext = connected && playback.canSkipToNext
+        IconButton(onClick = actions.onNext, enabled = canNext, modifier = Modifier.padding(end = 4.dp)) {
             // Disabled: the button's own disabled color, as Nezh's other disabled controls.
             Icon(
                 painterResource(R.drawable.ic_skip_next),
                 stringResource(R.string.action_next),
-                tint = if (playback.canSkipToNext) accent else LocalContentColor.current,
+                tint = if (canNext) accent else LocalContentColor.current,
             )
         }
     }
@@ -264,6 +273,28 @@ private fun QueueSheetHandle(playback: PlaybackUiState) {
     }
 }
 
+/** Narrowest the details may be beside the cover: the transport row (five buttons) and its margins. */
+private val DetailsMinWidth = 320.dp
+
+/** Widest the details get beside the cover: a large window does not stretch them. */
+private val DetailsMaxWidth = 480.dp
+
+/**
+ * The cover's side when it goes beside the details, else null (it goes above them, as in portrait).
+ * Beside them only in an area wider than tall that still leaves the details [DetailsMinWidth]; the
+ * cover then takes the whole height, but never more than half the width.
+ */
+internal fun coverBesideDetails(width: Dp, height: Dp): Dp? {
+    if (width <= height) return null
+    val side = minOf(height, width / 2)
+    return side.takeIf { width - side >= DetailsMinWidth }
+}
+
+/**
+ * The header, the cover and the details: stacked (portrait), or the cover on the left and the rest
+ * on the right when the area is wide enough for both ([coverBesideDetails]). The right side scrolls
+ * only when a short window cannot fit it.
+ */
 @Composable
 private fun NowPlayingContent(
     playback: PlaybackUiState,
@@ -275,11 +306,16 @@ private fun NowPlayingContent(
     modifier: Modifier = Modifier,
 ) {
     val hasTrack = playback.currentIndex >= 0
+    // Before the player is connected (a reconnection shows the last known state) nothing is sent to it.
+    val connected = playback.connection == ConnectionStatus.CONNECTED
     // The cover goes edge to edge; the header and everything below it keep the side margins.
     val margins = Modifier.padding(horizontal = 24.dp)
     // A rewind / fast-forward held on the cover; PositionBar runs it.
     var scan by remember { mutableStateOf<Scan?>(null) }
-    Column(modifier = modifier.fillMaxSize()) {
+    // Each track has its own lyrics state. Kept here, outside both arrangements: a rotation brings
+    // the screen back in the other one, and the lyrics must still be open.
+    var showLyrics by rememberSaveable(playback.currentMediaId) { mutableStateOf(false) }
+    val header = @Composable {
         Row(modifier = margins.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.padding(start = 0.dp)) {
                 Icon(painterResource(R.drawable.ic_chevron_left), stringResource(R.string.action_back_to_library))
@@ -299,15 +335,19 @@ private fun NowPlayingContent(
                 )
             }
         }
+    }
+    val cover = @Composable { coverModifier: Modifier ->
         CoverWithLyrics(
             mediaId = playback.currentMediaId,
             artworkUri = artworkUri,
+            showLyrics = showLyrics,
+            onShowLyrics = { showLyrics = it },
             support = support,
             onSwipe = { swipe ->
                 // Only where the player has somewhere to go (its own command availability).
                 when (swipe) {
-                    TrackSwipe.NEXT -> if (playback.canSkipToNext) actions.onNextTrack()
-                    TrackSwipe.PREVIOUS -> if (playback.canSkipToPreviousTrack) actions.onPreviousTrack()
+                    TrackSwipe.NEXT -> if (connected && playback.canSkipToNext) actions.onNextTrack()
+                    TrackSwipe.PREVIOUS -> if (connected && playback.canSkipToPreviousTrack) actions.onPreviousTrack()
                 }
             },
             scanning = scan?.forward,
@@ -323,9 +363,37 @@ private fun NowPlayingContent(
                     support.seekWithinEntry(entry, stepTarget(support.positionMs(), forward, TrackScan.ACCESSIBILITY_STEP_MS, total))
                 }
             },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = coverModifier,
         )
-        Column(modifier = margins) { NowPlayingDetails(playback, hasTrack, actions, support, scan, onScanOver = { scan = null }) }
+    }
+    val details = @Composable { Column(modifier = margins) { NowPlayingDetails(playback, hasTrack, actions, support, scan, onScanOver = { scan = null }) } }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val side = coverBesideDetails(maxWidth, maxHeight)
+        if (side == null) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                header()
+                cover(Modifier.weight(1f).fillMaxWidth())
+                details()
+            }
+        } else {
+            val height = maxHeight
+            Row(modifier = Modifier.fillMaxSize()) {
+                cover(Modifier.width(side).fillMaxHeight())
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // The header at the top and the details at the bottom, as in portrait.
+                    Column(
+                        modifier = Modifier.widthIn(max = DetailsMaxWidth).fillMaxWidth().heightIn(min = height),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        header()
+                        details()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -363,7 +431,8 @@ private fun NowPlayingDetails(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val enabled = hasTrack
+        // Not before the player is connected: a reconnection shows the last known state only.
+        val enabled = hasTrack && playback.connection == ConnectionStatus.CONNECTED
         ShuffleButton(playback.shuffleEnabled, enabled, actions.onToggleShuffle)
         IconButton(onClick = actions.onPrevious, enabled = enabled) {
             Icon(painterResource(R.drawable.ic_skip_previous), stringResource(R.string.action_previous), modifier = Modifier.size(32.dp))
@@ -385,7 +454,7 @@ private fun NowPlayingDetails(
 
 /**
  * The cover, square, edge to edge when the height allows (else as large as fits). Tapping it shows
- * the lyrics embedded in the file over a darkened cover (white, scrollable); tapping
+ * the lyrics embedded in the file over a darkened cover (white, centered, scrollable); tapping
  * again or the close button hides them. Lyrics are read on
  * demand, off the main thread, and never affect playback.
  *
@@ -400,6 +469,8 @@ private fun NowPlayingDetails(
 private fun CoverWithLyrics(
     mediaId: String?,
     artworkUri: String?,
+    showLyrics: Boolean,
+    onShowLyrics: (Boolean) -> Unit,
     support: NowPlayingSupport,
     onSwipe: (TrackSwipe) -> Unit,
     scanning: Boolean?,
@@ -408,11 +479,10 @@ private fun CoverWithLyrics(
     onStep: (forward: Boolean) -> Unit,
     modifier: Modifier,
 ) {
-    var showLyrics by rememberSaveable(mediaId) { mutableStateOf(false) }
     // The gesture loop outlives recompositions: everything it calls is read here, for the track
     // shown now. (Each track has its own lyrics state, so a captured toggle would flip the state
     // of the track the loop started on.)
-    val toggleLyrics by rememberUpdatedState { if (mediaId != null) showLyrics = !showLyrics }
+    val toggleLyrics by rememberUpdatedState { if (mediaId != null) onShowLyrics(!showLyrics) }
     val swipe by rememberUpdatedState(onSwipe)
     val holdStart by rememberUpdatedState(onHoldStart)
     val holdEnd by rememberUpdatedState(onHoldEnd)
@@ -442,7 +512,7 @@ private fun CoverWithLyrics(
                     contentDescription = toggle
                     if (mediaId != null) {
                         role = Role.Button
-                        onClick { showLyrics = !showLyrics; true }
+                        onClick { onShowLyrics(!showLyrics); true }
                         customActions = listOf(
                             CustomAccessibilityAction(rewind) { onStep(false); true },
                             CustomAccessibilityAction(fastForward) { onStep(true); true },
@@ -461,7 +531,7 @@ private fun CoverWithLyrics(
                     modifier = Modifier.size(side / 3),
                 )
             }
-            if (showLyrics && mediaId != null) LyricsOverlay(mediaId, support, onClose = { showLyrics = false })
+            if (showLyrics && mediaId != null) LyricsOverlay(mediaId, support, onClose = { onShowLyrics(false) })
             // While a rewind / fast-forward is held: its direction, in the accent, only for as long as it lasts.
             if (scanning != null) {
                 Icon(
@@ -507,6 +577,7 @@ private fun LyricsOverlay(mediaId: String, support: NowPlayingSupport, onClose: 
                         color = Color.White,
                         style = MaterialTheme.typography.bodyLarge,
                         lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.15f,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 48.dp),
                     )
                 }
@@ -538,8 +609,10 @@ private fun PositionBar(playback: PlaybackUiState, support: NowPlayingSupport, s
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
     val scanOver by rememberUpdatedState(onScanOver)
-    LaunchedEffect(playback.currentMediaId, playback.showPlayButton) {
-        while (true) {
+    // Read from the player only while connected: reconnecting, the last position stays shown.
+    val connected = playback.connection == ConnectionStatus.CONNECTED
+    LaunchedEffect(playback.currentMediaId, playback.showPlayButton, connected) {
+        while (connected) {
             if (!dragging) position = support.positionMs()
             durationMs = support.durationMs()
             delay(250)
@@ -604,7 +677,8 @@ private fun PositionBar(playback: PlaybackUiState, support: NowPlayingSupport, s
 private fun TechnicalInfoSheet(mediaId: String?, support: NowPlayingSupport, onDismiss: () -> Unit) {
     val info by produceState<TechnicalInfo?>(null, mediaId) { value = support.technicalInfo() }
     ModalBottomSheet(onDismissRequest = onDismiss, shape = RectangleShape, tonalElevation = 0.dp) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
+        // Scrolls when it does not fit (a phone in landscape): every row can be read.
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
             Text(stringResource(R.string.action_technical_info), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             val current = info
             when {

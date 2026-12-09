@@ -5,12 +5,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -27,7 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
 
-/** Now Playing layout: the cover edge to edge (square, shrinking only when height is short), right-aligned title/artist/album, lyrics as before. */
+/** Now Playing layout: the cover edge to edge (square, shrinking only when height is short), right-aligned title/artist/album, centered lyrics. */
 @RunWith(AndroidJUnit4::class)
 class NowPlayingLayoutTest {
 
@@ -96,14 +100,39 @@ class NowPlayingLayoutTest {
         }
     }
 
-    @Test
-    fun lyricsKeepTheirDefaultStartAlignment() {
-        show(360.dp, 1000.dp, lyrics = "Hola\nUna línea más larga")
+    private fun openLyrics(lyrics: String, firstLine: String) {
+        show(360.dp, 1000.dp, lyrics = lyrics)
         compose.onNodeWithContentDescription(uiText(R.string.lyrics_show)).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Hola", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(firstLine, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** Every visual line of the lyrics is centered: a short one, and each piece of a long one that wraps. */
+    @Test
+    fun lyricsAreCenteredLineByLine() {
+        val long = "Una línea de la canción tan larga que no cabe en el ancho de la portada y se parte en varias"
+        openLyrics("Hola\n$long", "Hola")
         val layout = layoutOf("Hola")
-        assertEquals("line breaks kept", 2, layout.lineCount)
-        assertTrue("short line starts at the left edge", layout.getLineLeft(0) <= 2f)
-        assertTrue("long line starts at the left edge", layout.getLineLeft(1) <= 2f)
+        val width = layout.size.width.toFloat()
+        assertTrue("the long line wraps: ${layout.lineCount} lines", layout.lineCount >= 3)
+        assertTrue("the short line does not start at the left edge", layout.getLineLeft(0) > 2f)
+        for (line in 0 until layout.lineCount) {
+            val left = layout.getLineLeft(line)
+            val right = layout.getLineRight(line)
+            assertTrue("line $line centered: $left .. $right of $width", abs(left - (width - right)) <= 2f)
+        }
+    }
+
+    /** Lyrics longer than the cover still scroll vertically, and scrolling them does not close them. */
+    @Test
+    fun longLyricsStillScroll() {
+        openLyrics((1..60).joinToString("\n") { "Verso $it" }, "Verso 1")
+        val lyrics = compose.onNode(hasScrollAction() and hasText("Verso 1", substring = true))
+        val range = { lyrics.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange] }
+        assertEquals("starts at the top", 0f, range().value(), 0f)
+        assertTrue("there is more below", range().maxValue() > 0f)
+        lyrics.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertTrue("scrolled: ${range().value()}", range().value() > 0f)
+        assertTrue("still shown", compose.onAllNodes(hasText("Verso 1", substring = true)).fetchSemanticsNodes().isNotEmpty())
     }
 }

@@ -71,7 +71,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        playerConnection = PlayerConnection(this)
+        // Shows the player's last known state (a rotation) until it connects.
+        playerConnection = PlayerConnection(this, (application as NezhApplication).lastPlaybackState)
         library.load()
         keepQueueWithinLibrary()
         enableEdgeToEdge()
@@ -320,6 +321,13 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         playerConnection.disconnect()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        // The last playback state is kept only for the Activity that replaces this one (a rotation).
+        // Otherwise no screen will show it, and it would hold the queue's data for nothing.
+        if (!isChangingConfigurations) (application as NezhApplication).lastPlaybackState.forget()
+        super.onDestroy()
     }
 
     /**

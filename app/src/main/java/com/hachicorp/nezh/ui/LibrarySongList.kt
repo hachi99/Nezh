@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hachicorp.nezh.R
@@ -392,11 +393,27 @@ internal fun SongRow(
 /** How much an unavailable playlist entry is dimmed. */
 private const val UNAVAILABLE_ALPHA = 0.45f
 
+/** Space above and below the index's letters. */
+private val IndexVerticalPadding = 4.dp
+
+/**
+ * Smallest an index letter may be: Nezh's smallest text (the section bar's labels shrink down to
+ * 10 sp, i.e. 10 dp at the default text size).
+ */
+private val MinIndexLetter = 10.dp
+
+/**
+ * Whether the 27 letters fit legibly in [lettersHeight]: each in its slot, at 0.75 of it, at least
+ * [MinIndexLetter] tall. That takes 360 dp: a list in portrait has it, a phone in landscape does not.
+ */
+internal fun alphabetIndexFits(lettersHeight: Dp): Boolean = lettersHeight / IndexLabels.size * 0.75f >= MinIndexLetter
+
 /**
  * The alphabet index on the right edge: A–Z and #, evenly spread over the list's height. Touching
  * a letter jumps to its group; sliding along the index moves from letter to letter. Letters without
  * songs are dimmed and inert. While touched, a light strip shows the index is active. Each letter is
- * also a button for accessibility services.
+ * also a button for accessibility services. Where the height cannot fit legible letters
+ * ([alphabetIndexFits]), there is no index: the list scrolls as any other.
  */
 @Composable
 internal fun AlphabetIndex(
@@ -413,52 +430,56 @@ internal fun AlphabetIndex(
     val activeStrip = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val enabledColor = MaterialTheme.colorScheme.primary
     val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
-    Column(
-        modifier = modifier
-            // Keep the index out of the system's bottom gesture area (dragging up from "#" must not
-            // send the app home) and exclude it from the edge "back" gesture where allowed.
-            .windowInsetsPadding(
-                WindowInsets.systemGestures.exclude(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)
-            )
-            .systemGestureExclusion()
-            .padding(vertical = 4.dp)
-            .background(if (active) activeStrip else Color.Transparent, RoundedCornerShape(12.dp))
-            .pointerInput(Unit) {
-                var last: String? = null
-                fun select(y: Float) {
-                    val label = indexLabelAt(y, size.height)
-                    if (label in currentAvailable && label != last) {
-                        last = label
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentOnSelect(label)
-                    }
-                }
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    active = true
-                    last = null
-                    select(down.position.y)
-                    down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        // Also on release: a quick flick ends on the letter where the finger lifts.
-                        select(change.position.y)
-                        change.consume()
-                        if (!change.pressed) break
-                    }
-                    active = false
-                }
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
+    BoxWithConstraints(
+        // Keep the index out of the system's bottom gesture area (dragging up from "#" must not
+        // send the app home).
+        modifier = modifier.windowInsetsPadding(
+            WindowInsets.systemGestures.exclude(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)
+        ),
     ) {
-        // Equal slots (the same split indexLabelAt uses), and letters never taller than their slot:
-        // all 27 always fit, whatever the screen height or the user's font size.
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val slot = maxHeight / IndexLabels.size
-            val density = LocalDensity.current
-            val fontSize = with(density) { minOf(11.sp.toPx(), (slot * 0.75f).toPx()).toSp() }
-            Column {
+        val lettersHeight = maxHeight - IndexVerticalPadding * 2
+        // Too short for legible letters: no index at all (nothing drawn, touched or excluded from
+        // the back gesture); the list is scrolled as any other.
+        if (alphabetIndexFits(lettersHeight)) {
+            // Equal slots (the same split indexLabelAt uses), and letters never taller than their slot.
+            val slot = lettersHeight / IndexLabels.size
+            val fontSize = with(LocalDensity.current) { minOf(11.sp.toPx(), (slot * 0.75f).toPx()).toSp() }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // Excluded from the edge "back" gesture where allowed.
+                    .systemGestureExclusion()
+                    .padding(vertical = IndexVerticalPadding)
+                    .background(if (active) activeStrip else Color.Transparent, RoundedCornerShape(12.dp))
+                    .pointerInput(Unit) {
+                        var last: String? = null
+                        fun select(y: Float) {
+                            val label = indexLabelAt(y, size.height)
+                            if (label in currentAvailable && label != last) {
+                                last = label
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnSelect(label)
+                            }
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            active = true
+                            last = null
+                            select(down.position.y)
+                            down.consume()
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                // Also on release: a quick flick ends on the letter where the finger lifts.
+                                select(change.position.y)
+                                change.consume()
+                                if (!change.pressed) break
+                            }
+                            active = false
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 IndexLabels.forEach { label ->
                     val enabled = label in available
                     val description = stringResource(R.string.index_jump_to, label)

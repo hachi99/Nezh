@@ -41,6 +41,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.background
 import androidx.media3.common.Player
 import com.hachicorp.nezh.R
 import com.hachicorp.nezh.library.LibraryFolder
@@ -116,7 +125,9 @@ fun PlayerScreen(
         mutableStateOf<Destination>(Destination.InBar(layout.startSection(sections.lastVisited)))
     }
     var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
-    val hasQueue = playback.connection == ConnectionStatus.CONNECTED && playback.queue.isNotEmpty()
+    // Also while (re)connecting, with the last known state: what plays stays shown; its controls
+    // wait for the connection (MiniPlayerBar, Now Playing). Not when the service is unavailable.
+    val hasQueue = playback.connection != ConnectionStatus.UNAVAILABLE && playback.queue.isNotEmpty()
     // Nothing to show once the queue is gone (e.g. its last item was removed).
     if (!hasQueue && nowPlayingOpen && playback.connection == ConnectionStatus.CONNECTED) nowPlayingOpen = false
     val onSectionVisited by rememberUpdatedState(actions.onSectionVisited)
@@ -136,46 +147,56 @@ fun PlayerScreen(
     val savedStates = rememberSaveableStateHolder()
     val libraryListState = rememberLazyListState()
     // «Agregar a playlist», from any section: the songs to add while the dialog is open.
-    var addingToPlaylist by remember { mutableStateOf<List<Track>?>(null) }
-    val onAddToPlaylist: (List<Track>) -> Unit = { addingToPlaylist = it }
-    Box(modifier = modifier.fillMaxSize()) {
+    // Saved as the songs' ids, so the dialog survives a recreation (a rotation); the songs are
+    // looked up in the library again.
+    // Replaced whole, never changed in place; an ArrayList, which the saved state can hold.
+    var addingIds by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    val onAddToPlaylist: (List<Track>) -> Unit = { tracks -> addingIds = tracks.mapTo(ArrayList()) { it.id } }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // Where height is short (landscape), the sections go in a rail at the left; else the bar below.
+        val rail = useNavigationRail(maxWidth, maxHeight)
+        val selectSection: (Section) -> Unit = { destination = Destination.InBar(it) }
         // While Now Playing covers it, all this is hidden from accessibility services.
-        Column(modifier = Modifier.fillMaxSize().then(if (nowPlayingOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
-            // The license notice has its own title bar (Back goes from a text to the list, then to Más).
-            if (destination != Destination.FromMore(MorePage.Licenses)) {
-                TitleBar(
-                    title = stringResource(destination.title()),
-                    onBack = if (destination is Destination.FromMore) backToMore else null,
-                    onOpenNowPlaying = if (hasQueue) openNowPlaying else null,
-                )
-            }
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                PlaybackMessages(playback, onRetryConnection = actions.onRetryConnection)
-            }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                savedStates.SaveableStateProvider(destination.stateKey) {
-                    when (val shown = destination) {
-                        is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {
-                            destination = Destination.FromMore(it)
-                        }
-                        is Destination.FromMore -> when (val page = shown.page) {
-                            is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {}
-                            MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
-                            MorePage.Folders -> FoldersTab(
-                                library = library,
-                                onAddFolder = actions.onAddFolder,
-                                onReauthorize = actions.onReauthorizeFolder,
-                                onRemove = actions.onRemoveFolder,
-                                onRefresh = actions.onRefreshLibrary,
-                            )
-                            MorePage.Licenses -> LicensesScreen(onClose = backToMore, backEnabled = !nowPlayingOpen)
+        Row(modifier = Modifier.fillMaxSize().then(if (nowPlayingOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
+            // Más, selected from one of its pages, goes back to Más itself.
+            if (rail) SectionRail(sections = layout.bar, selected = destination.barSection, onSelect = selectSection)
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                // The license notice has its own title bar (Back goes from a text to the list, then to Más).
+                if (destination != Destination.FromMore(MorePage.Licenses)) {
+                    TitleBar(
+                        title = stringResource(destination.title()),
+                        onBack = if (destination is Destination.FromMore) backToMore else null,
+                        onOpenNowPlaying = if (hasQueue) openNowPlaying else null,
+                    )
+                }
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    PlaybackMessages(playback, onRetryConnection = actions.onRetryConnection)
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    savedStates.SaveableStateProvider(destination.stateKey) {
+                        when (val shown = destination) {
+                            is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {
+                                destination = Destination.FromMore(it)
+                            }
+                            is Destination.FromMore -> when (val page = shown.page) {
+                                is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {}
+                                MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
+                                MorePage.Folders -> FoldersTab(
+                                    library = library,
+                                    onAddFolder = actions.onAddFolder,
+                                    onReauthorize = actions.onReauthorizeFolder,
+                                    onRemove = actions.onRemoveFolder,
+                                    onRefresh = actions.onRefreshLibrary,
+                                )
+                                MorePage.Licenses -> LicensesScreen(onClose = backToMore, backEnabled = !nowPlayingOpen)
+                            }
                         }
                     }
                 }
+                ScanRibbon(scanning = library.isScanning)
+                if (hasQueue) MiniPlayerBar(playback, actions, onOpen = openNowPlaying)
+                if (!rail) SectionBar(sections = layout.bar, selected = destination.barSection, onSelect = selectSection)
             }
-            if (hasQueue) MiniPlayerBar(playback, actions, onOpen = openNowPlaying)
-            // Más, selected from one of its pages, goes back to Más itself.
-            SectionBar(sections = layout.bar, selected = destination.barSection, onSelect = { destination = Destination.InBar(it) })
         }
         AnimatedVisibility(
             visible = nowPlayingOpen,
@@ -192,8 +213,11 @@ fun PlayerScreen(
             )
         }
     }
-    addingToPlaylist?.let { tracks ->
-        AddToPlaylistDialog(tracks, actions.playlists, onDismiss = { addingToPlaylist = null })
+    addingIds?.takeIf { library.loaded }?.let { ids ->
+        val tracks = ids.mapNotNull { library.tracksById[it] }
+        // None of them is in the library any more: nothing to add.
+        if (tracks.isEmpty()) LaunchedEffect(ids) { addingIds = null }
+        else AddToPlaylistDialog(tracks, actions.playlists, onDismiss = { addingIds = null })
     }
 }
 
@@ -273,6 +297,53 @@ private fun SectionContent(
         Section.MORE -> MoreScreen(layout = layout, onOpen = onOpenFromMore, modifier = Modifier.fillMaxSize())
     }
 }
+
+/**
+ * How long the scan ribbon stays after a scan ends: the library scans its folders one after
+ * another, with a moment between two, and the ribbon must not blink there.
+ */
+private const val SCAN_RIBBON_HOLD_MS = 500L
+
+/**
+ * «Escaneando biblioteca…»: an accent ribbon with white text, right above the mini player and the
+ * section bar, in every section while the library is scanned ([scanning], the library's own state).
+ * Nothing in it can be touched; it takes its own row, so it covers nothing.
+ */
+@Composable
+internal fun ScanRibbon(scanning: Boolean) {
+    var shown by remember { mutableStateOf(scanning) }
+    LaunchedEffect(scanning) {
+        if (scanning) {
+            shown = true
+        } else {
+            delay(SCAN_RIBBON_HOLD_MS)
+            shown = false
+        }
+    }
+    if (!shown) return
+    val colors = MaterialTheme.colorScheme
+    Text(
+        text = stringResource(R.string.library_scanning),
+        color = Color.White,
+        style = MaterialTheme.typography.labelLarge,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(scanRibbonColor(colors.primary, colors.primaryContainer))
+            // Said once by TalkBack when it appears; its focus covers the whole ribbon.
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+/**
+ * The scan ribbon's accent: the theme's primary when white text reads on it (4.5:1: light themes),
+ * else its primary container, the darker accent of dark themes (whose primary is light).
+ */
+internal fun scanRibbonColor(primary: Color, primaryContainer: Color): Color =
+    if (1.05f / (primary.luminance() + 0.05f) >= 4.5f) primary else primaryContainer
 
 /** Title of what is shown, Back when it was opened from Más, and the way to Now Playing. */
 @Composable

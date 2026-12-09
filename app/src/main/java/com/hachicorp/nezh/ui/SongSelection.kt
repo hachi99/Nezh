@@ -12,10 +12,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,9 +35,9 @@ import com.hachicorp.nezh.R
  * is on, tapping a row toggles it; nothing plays, no menu opens and nothing is dragged.
  */
 @Stable
-internal class SongSelection {
+internal class SongSelection(initial: Set<String>? = null) {
     /** The ids chosen; null: not selecting. */
-    var ids by mutableStateOf<Set<String>?>(null)
+    var ids by mutableStateOf(initial)
         private set
 
     val active: Boolean get() = ids != null
@@ -59,6 +61,24 @@ internal class SongSelection {
 
     fun isSelected(id: String): Boolean = ids?.contains(id) == true
 
+    /**
+     * Forgets the chosen ids that are not among [listed] (the list's songs now): a selection brought
+     * back after the Activity was recreated may name songs that have left the list since.
+     */
+    fun keepOnly(listed: Collection<String>) {
+        val chosen = ids ?: return
+        val kept = chosen.filterTo(HashSet()) { it in listed }
+        if (kept.size != chosen.size) ids = kept
+    }
+
+    companion object {
+        /** Saved as the ids alone (null: not selecting), so it survives the Activity's recreation. */
+        val Saver: Saver<SongSelection, ArrayList<String>> = Saver(
+            save = { selection -> selection.ids?.let(::ArrayList) },
+            restore = { ids -> SongSelection(ids.toSet()) },
+        )
+    }
+
     /** The selected [items], in the list's order (not the order they were tapped in). */
     fun <T> chosen(items: List<T>, id: (T) -> String): List<T> {
         val selected = ids ?: return emptyList()
@@ -67,7 +87,18 @@ internal class SongSelection {
 }
 
 @Composable
-internal fun rememberSongSelection(): SongSelection = remember { SongSelection() }
+internal fun rememberSongSelection(): SongSelection = rememberSaveable(saver = SongSelection.Saver) { SongSelection() }
+
+/**
+ * While selecting, keeps [selection] within the list's [items] (null: not known yet, nothing is
+ * forgotten), named by [id]: a selection restored after a recreation may name songs gone since.
+ */
+@Composable
+internal fun <T> KeepSelectionWithin(selection: SongSelection, items: List<T>?, id: (T) -> String) {
+    LaunchedEffect(selection.active, items) {
+        if (selection.active && items != null) selection.keepOnly(items.mapTo(HashSet(), id))
+    }
+}
 
 /** «Seleccionar»: enters the selection mode. */
 @Composable

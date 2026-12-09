@@ -20,7 +20,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,8 +66,9 @@ internal fun LibraryTab(
     backEnabled: Boolean = true,
 ) {
     val selection = rememberSongSelection()
+    KeepSelectionWithin(selection, library.tracks.takeIf { library.loaded }) { it.id }
     Column(modifier = modifier) {
-        if (library.isScanning) LinearProgressIndicator(Modifier.fillMaxWidth())
+        // A scan is shown by the screen's own ribbon (ScanRibbon), not here.
         when {
             !library.loaded -> Unit
             library.folders.isEmpty() -> EmptyMessage(
@@ -76,11 +76,8 @@ internal fun LibraryTab(
                 actionLabel = stringResource(R.string.action_add_folder),
                 onAction = onAddFolder,
             )
-            library.tracks.isEmpty() -> EmptyMessage(
-                text = stringResource(
-                    if (library.isScanning) R.string.library_scanning else R.string.library_empty_no_tracks
-                ),
-            )
+            // While the first scan has found nothing yet, "no songs" would be wrong: nothing until it ends.
+            library.tracks.isEmpty() -> if (!library.isScanning) EmptyMessage(text = stringResource(R.string.library_empty_no_tracks))
             else -> {
                 if (selection.active) {
                     SelectionBar(selection, backEnabled) {

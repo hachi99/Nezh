@@ -1,12 +1,14 @@
 package com.hachicorp.nezh.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.toggleable
@@ -80,8 +82,15 @@ internal fun SearchScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val selection = rememberSongSelection()
-    // Other results: what was selected may no longer be shown.
-    LaunchedEffect(query) { selection.clear() }
+    // Other results: what was selected may no longer be shown. Only when the query changes: a
+    // recreation (rotation) brings the same query and its selection back.
+    var selectedFor by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query != selectedFor) {
+            selection.clear()
+            selectedFor = query
+        }
+    }
     val tracks = library.tracks
     var results by remember { mutableStateOf<SearchResults?>(null) }
     // Off the main thread: the searchable text once per version of the library, then each query.
@@ -101,10 +110,24 @@ internal fun SearchScreen(
     // instance on updates that change no track (a scan starting or ending), and the effect, not
     // restarted for it, would never stamp results with that instance.
     val shown = results?.takeIf { it.tracks == tracks && query.isNotBlank() }
+    KeepSelectionWithin(selection, shown?.queue) { it.id }
     val keyboard = LocalSoftwareKeyboardController.current
     var menuFor by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier = modifier) {
+    val showCheckbox = !(library.loaded && tracks.isEmpty())
+    // What is said instead of results; null while searching or when there are results.
+    val message = when {
+        library.loaded && tracks.isEmpty() ->
+            stringResource(if (library.folders.isEmpty()) R.string.library_empty_no_folders else R.string.library_empty_no_tracks)
+        query.isBlank() -> stringResource(R.string.search_prompt)
+        shown != null && shown.queue.isEmpty() -> stringResource(R.string.search_no_results, query.trim())
+        else -> null
+    }
+    val found = shown?.takeIf { message == null }
+    val separator = MaterialTheme.colorScheme.outlineVariant
+    val unknownArtist = stringResource(R.string.unknown_artist)
+
+    val field = @Composable {
         // Material 3's search bar: a pill, filled with the surface container colour, no outline.
         TextField(
             value = query,
@@ -131,68 +154,99 @@ internal fun SearchScreen(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
         )
-        if (!(library.loaded && tracks.isEmpty())) PlayMatchesRow(checked = playMatches, onCheckedChange = onPlayMatchesChange)
-        when {
-            library.loaded && tracks.isEmpty() -> EmptyMessage(
-                stringResource(if (library.folders.isEmpty()) R.string.library_empty_no_folders else R.string.library_empty_no_tracks)
+    }
+    val playMatchesRow = @Composable { PlayMatchesRow(checked = playMatches, onCheckedChange = onPlayMatchesChange) }
+    val selectionBar = @Composable { results: SearchResults ->
+        SelectionBar(selection, backEnabled) {
+            SelectionAction(selection, R.string.action_add_to_playlist) {
+                onAddToPlaylist(selection.chosen(results.queue) { it.id })
+                selection.end()
+            }
+        }
+    }
+    val countRow = @Composable { results: SearchResults ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = pluralStringResource(R.plurals.library_track_count, results.queue.size, results.queue.size),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 4.dp),
             )
-            query.isBlank() -> EmptyMessage(stringResource(R.string.search_prompt))
-            shown == null -> Unit // searching
-            shown.queue.isEmpty() -> EmptyMessage(stringResource(R.string.search_no_results, query.trim()))
-            else -> {
-                if (selection.active) {
-                    SelectionBar(selection, backEnabled) {
-                        SelectionAction(selection, R.string.action_add_to_playlist) {
-                            onAddToPlaylist(selection.chosen(shown.queue) { it.id })
-                            selection.end()
+            SelectButton(selection)
+        }
+    }
+
+    /** The results, grouped by artist under sticky headers. */
+    fun LazyListScope.songs(results: SearchResults) {
+        var first = 0 // position in results.queue of the group's first song
+        results.groups.forEachIndexed { g, group ->
+            val groupStart = first
+            stickyHeader(key = "artist-$g", contentType = "artist") { LetterHeader(group.artist ?: unknownArtist) }
+            itemsIndexed(group.tracks, key = { _, track -> track.id }, contentType = { _, _ -> "song" }) { i, track ->
+                SongRow(
+                    track = track,
+                    isCurrent = track.id == currentMediaId,
+                    separator = separator,
+                    onClick = {
+                        when {
+                            selection.active -> selection.toggle(track.id)
+                            playMatches -> onPlayTracks(results.queue, groupStart + i)
+                            else -> onPlayTracks(listOf(track), 0)
                         }
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = pluralStringResource(R.plurals.library_track_count, shown.queue.size, shown.queue.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
-                        SelectButton(selection)
+                    },
+                    menuOpen = menuFor == track.id,
+                    onOpenMenu = { menuFor = track.id },
+                    onCloseMenu = { menuFor = null },
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onAddToPlaylist = { onAddToPlaylist(listOf(it)) },
+                    selected = if (selection.active) selection.isSelected(track.id) else null,
+                )
+            }
+            first += group.tracks.size
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier) {
+        if (maxHeight >= FixedSearchHeaderMinHeight) {
+            // The field, the checkbox and the count stay in place; only the results scroll.
+            Column(modifier = Modifier.fillMaxSize()) {
+                field()
+                if (showCheckbox) playMatchesRow()
+                when {
+                    message != null -> EmptyMessage(message)
+                    found != null -> {
+                        if (selection.active) selectionBar(found) else countRow(found)
+                        LazyColumn(modifier = Modifier.fillMaxSize()) { songs(found) }
                     }
                 }
-                val separator = MaterialTheme.colorScheme.outlineVariant
-                val unknownArtist = stringResource(R.string.unknown_artist)
+            }
+        } else {
+            // Too short for that (a phone in landscape): the field, the checkbox and the count
+            // scroll away with the results. Only the selection bar stays, with its actions at hand.
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (found != null && selection.active) selectionBar(found)
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    var first = 0 // position in shown.queue of the group's first song
-                    shown.groups.forEachIndexed { g, group ->
-                        val groupStart = first
-                        stickyHeader(key = "artist-$g", contentType = "artist") { LetterHeader(group.artist ?: unknownArtist) }
-                        itemsIndexed(group.tracks, key = { _, track -> track.id }, contentType = { _, _ -> "song" }) { i, track ->
-                            SongRow(
-                                track = track,
-                                isCurrent = track.id == currentMediaId,
-                                separator = separator,
-                                onClick = {
-                                    when {
-                                        selection.active -> selection.toggle(track.id)
-                                        playMatches -> onPlayTracks(shown.queue, groupStart + i)
-                                        else -> onPlayTracks(listOf(track), 0)
-                                    }
-                                },
-                                menuOpen = menuFor == track.id,
-                                onOpenMenu = { menuFor = track.id },
-                                onCloseMenu = { menuFor = null },
-                                onPlayNext = onPlayNext,
-                                onAddToQueue = onAddToQueue,
-                                onAddToPlaylist = { onAddToPlaylist(listOf(it)) },
-                                selected = if (selection.active) selection.isSelected(track.id) else null,
-                            )
+                    item(key = "field", contentType = "field") { field() }
+                    if (showCheckbox) item(key = "play-matches", contentType = "play-matches") { playMatchesRow() }
+                    when {
+                        message != null -> item(key = "message", contentType = "message") { EmptyMessage(message) }
+                        found != null -> {
+                            if (!selection.active) item(key = "count", contentType = "count") { countRow(found) }
+                            songs(found)
                         }
-                        first += group.tracks.size
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * Below this height Buscar's field, checkbox and count scroll with the results. Together they take
+ * about 170 dp: in less than this they would leave the results room for fewer than three songs.
+ */
+private val FixedSearchHeaderMinHeight = 360.dp
 
 /** «Reproducir coincidencias»: a discreet checkbox row under the search field. */
 @Composable

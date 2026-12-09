@@ -165,18 +165,51 @@ data class PlaybackUiState(
 }
 
 /**
+ * The player's last state as a [PlayerConnection] saw it, kept in memory for the next connection
+ * of the same process (an Activity recreated by a rotation): that one shows it, as
+ * [ConnectionStatus.CONNECTING], until its own controller connects. Only a connection writes it,
+ * and only with the player's real state. Never persisted; main thread only.
+ */
+class LastPlaybackState {
+    internal var value: PlaybackUiState? = null
+
+    /** Nothing will show it any more: it no longer holds the queue's data. */
+    fun forget() {
+        value = null
+    }
+}
+
+/**
+ * What a new connection shows before it connects: [last], marked as not connected. Messages about
+ * past events are not carried over: the service is asked for its current error once connected, and
+ * a refused edit was already told.
+ */
+internal fun provisionalState(last: PlaybackUiState?): PlaybackUiState =
+    last?.copy(
+        connection = ConnectionStatus.CONNECTING,
+        skippedCount = 0,
+        lastSkippedTitle = null,
+        lastSkipped = null,
+        error = null,
+        refusedEdit = 0,
+    ) ?: PlaybackUiState()
+
+/**
  * Connects the UI to [PlaybackService] through a [MediaController] and exposes the player state.
  *
  * Must be used from the main thread. Call [connect] in `onStart` and [disconnect] in `onStop`.
  * A connection that completes after [disconnect] is released and never used; if the service
  * disconnects on its own, the controller is dropped and [PlaybackUiState.connection] becomes
  * [ConnectionStatus.UNAVAILABLE] until [connect] is called again.
+ *
+ * Until it connects, it shows the [last] state another connection saw ([provisionalState]); every
+ * command is ignored until then, as it always was without a controller.
  */
-class PlayerConnection(context: Context) {
+class PlayerConnection(context: Context, private val last: LastPlaybackState = LastPlaybackState()) {
 
     private val appContext = context.applicationContext
 
-    private val _state = MutableStateFlow(PlaybackUiState())
+    private val _state = MutableStateFlow(provisionalState(last.value))
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
     /** Non-null while connecting or connected. Identifies the connection we own. */
@@ -789,6 +822,7 @@ class PlayerConnection(context: Context) {
             error = error,
             refusedEdit = refusedEdit,
         )
+        last.value = _state.value
     }
 
     /**

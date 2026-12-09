@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -161,9 +162,14 @@ internal fun PlaylistsSection(
 private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistActions, onImport: (() -> Unit)?, onOpen: (String) -> Unit) {
     val playlists = loaded.orEmpty()
     val separator = MaterialTheme.colorScheme.outlineVariant
-    var choosing by remember { mutableStateOf(false) }
-    var creating by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<PlaylistSummary?>(null) }
+    // The dialogs that take text survive a recreation (a rotation), with what was typed; renaming
+    // keeps the playlist's id, looked up again once the list is loaded.
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val renaming = renamingId?.let { id -> playlists.firstOrNull { it.id == id } }
+    // Gone meanwhile (deleted elsewhere): nothing to rename.
+    LaunchedEffect(loaded, renamingId) { if (loaded != null && renamingId != null && renaming == null) renamingId = null }
     var deleting by remember { mutableStateOf<PlaylistSummary?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     // The order shown: the saved one, with a move just made applied until the saved one catches up
@@ -176,11 +182,17 @@ private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistAction
         shown = moved
         actions.onMovePlaylist(moved[to].id, moved.getOrNull(to - 1)?.id) { shown = saved }
     }
-    LazyColumn(state = listState, userScrollEnabled = !reorder.dragging, modifier = Modifier.fillMaxSize().then(reorder.gestures)) {
+    val newPlaylist = { if (onImport != null) choosing = true else creating = true }
+    // Until Room has read the playlists, «Nueva playlist» alone, outside the list. The list is not
+    // measured before its rows exist: a position brought back by a recreation (a rotation) would be
+    // clamped to that one row and lost.
+    if (loaded == null) {
+        ActionRow(stringResource(R.string.playlists_new), separator, onClick = newPlaylist)
+    } else LazyColumn(state = listState, userScrollEnabled = !reorder.dragging, modifier = Modifier.fillMaxSize().then(reorder.gestures)) {
         item(key = "new", contentType = "action") {
-            ActionRow(stringResource(R.string.playlists_new), separator) { if (onImport != null) choosing = true else creating = true }
+            ActionRow(stringResource(R.string.playlists_new), separator, onClick = newPlaylist)
         }
-        if (loaded != null && shown.isEmpty()) {
+        if (shown.isEmpty()) {
             item(key = "empty", contentType = "empty") { Hint(stringResource(R.string.playlists_empty)) }
         }
         items(count = shown.size, key = { it }, contentType = { "playlist" }) { slot ->
@@ -195,7 +207,7 @@ private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistAction
                     OptionsButton(stringResource(R.string.playlist_options, playlist.name), menuFor == playlist.id, { menuFor = playlist.id }, { menuFor = null }) {
                         MenuItem(R.string.action_play) { actions.onPlay(playlist.id, null) }
                         MenuItem(R.string.collection_shuffle_all) { actions.onShuffle(playlist.id) }
-                        MenuItem(R.string.action_rename) { renaming = playlist }
+                        MenuItem(R.string.action_rename) { renamingId = playlist.id }
                         MenuItem(R.string.action_delete) { deleting = playlist }
                     }
                 },
@@ -217,8 +229,8 @@ private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistAction
         }
     }
     renaming?.let { playlist ->
-        NameDialog(R.string.playlist_rename_title, R.string.action_save, initial = playlist.name, onDismiss = { renaming = null }) { name ->
-            renaming = null
+        NameDialog(R.string.playlist_rename_title, R.string.action_save, initial = playlist.name, onDismiss = { renamingId = null }) { name ->
+            renamingId = null
             actions.onRename(playlist.id, name)
         }
     }
@@ -284,8 +296,10 @@ private fun PlaylistPage(
     val tracksById = library.tracksById
     var menuFor by remember { mutableStateOf<String?>(null) }
     val selection = rememberSongSelection()
-    var renaming by remember { mutableStateOf(false) }
-    var describing by remember { mutableStateOf(false) }
+    KeepSelectionWithin(selection, entries) { it.entryId }
+    // Survive a recreation (a rotation), with what was typed.
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    var describing by rememberSaveable { mutableStateOf(false) }
     val pickCover = rememberCoverPicker { image -> actions.onSetCover(playlist.id, image) }
     Column(Modifier.fillMaxSize()) {
         val loaded = entries
@@ -433,7 +447,7 @@ private fun PlaylistEntryEntity.snapshotTrack() = Track(
 @Composable
 internal fun AddToPlaylistDialog(tracks: List<Track>, actions: PlaylistActions, onDismiss: () -> Unit) {
     val playlists by remember { actions.observePlaylists() }.collectAsState(initial = null)
-    var naming by remember { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(false) }
     if (naming) {
         NameDialog(R.string.playlists_new, R.string.playlist_create, initial = "", onDismiss = onDismiss) { name ->
             onDismiss()
@@ -501,6 +515,9 @@ private fun NameDialog(title: Int, confirm: Int, initial: String, onDismiss: () 
                 label = { Text(stringResource(R.string.playlist_name)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                // The keyboard's Done confirms, as the button does: in landscape the keyboard leaves
+                // no room for the dialog's buttons while typing.
+                keyboardActions = KeyboardActions(onDone = { if (valid) onConfirm(name.trim()) }),
             )
         },
         confirmButton = { TextButton(onClick = { onConfirm(name.trim()) }, enabled = valid) { Text(stringResource(confirm)) } },

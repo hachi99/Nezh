@@ -1,7 +1,10 @@
 package com.hachicorp.nezh.ui
 
 import com.hachicorp.nezh.library.TrackSection
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlphabetIndexTest {
@@ -42,5 +45,14 @@ class AlphabetIndexTest {
         assertEquals("A", indexLabelAt(-300f, height))
         assertEquals("#", indexLabelAt(5000f, height))
         assertEquals("A", indexLabelAt(10f, 0))
+    }
+
+    /** Legible letters (at least 10 dp each, at 0.75 of their slot) need 360 dp for the 27. */
+    @Test
+    fun theIndexFitsOnlyWhereItsLettersAreLegible() {
+        assertTrue("a list in portrait", alphabetIndexFits(500.dp))
+        assertTrue("just enough", alphabetIndexFits(360.dp))
+        assertFalse("just short", alphabetIndexFits(359.dp))
+        assertFalse("a phone in landscape", alphabetIndexFits(220.dp))
     }
 }

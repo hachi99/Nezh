@@ -17,6 +17,7 @@ import com.hachicorp.nezh.library.playlist.PlaylistStore
 import com.hachicorp.nezh.library.playlist.imports.ContentResolverImportFiles
 import com.hachicorp.nezh.library.playlist.imports.PlaylistImporter
 import com.hachicorp.nezh.library.playlist.imports.ReportLanguages
+import com.hachicorp.nezh.playback.LastPlaybackState
 import com.hachicorp.nezh.playback.PlaybackSessionStore
 import com.hachicorp.nezh.playback.StringLookup
 import com.hachicorp.nezh.ui.SearchSettingsStore
@@ -110,6 +111,12 @@ class NezhApplication : Application() {
 
     /** Buscar's «Reproducir coincidencias»; survives Activity recreation. */
     val searchSettings: SearchSettingsStore by lazy { SearchSettingsStore(this, scope) }
+
+    /**
+     * The player's last state as a connection saw it: a recreated Activity's new connection shows
+     * it while it connects. In memory only (this process); the player stays the authority.
+     */
+    val lastPlaybackState = LastPlaybackState()
 
     private companion object {
         const val TAG = "NezhApplication"
