@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Nezh's launcher icon (API 26+). The foreground artwork is inset 11% on each side so the whole
+     design stays inside the adaptive icon's 66 dp safe zone under any launcher mask. No monochrome
+     layer: Android 13+ shows the full-color icon (owner decision). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="MonochromeLauncherIcon">
     <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <foreground>
+        <inset
+            android:drawable="@drawable/ic_launcher_foreground"
+            android:inset="11%" />
+    </foreground>
 </adaptive-icon>

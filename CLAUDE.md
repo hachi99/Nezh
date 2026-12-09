@@ -6,933 +6,384 @@ Nezh is an Android local music player focused on owning and controlling the user
 
 Product vision: **"Your music. Your rules."**
 
-Nezh aims to be the Android music player that puts the user's local music, playback reliability, and queue control first.
-
-It is an offline-first application. It must not depend on streaming services, user accounts, cloud infrastructure, or an internet connection for normal playback.
+Nezh puts the user's local music, playback reliability and queue control first. It is offline-first: it must not depend on streaming services, user accounts, cloud infrastructure or an internet connection for normal playback.
 
 ### Product principles
 
 - Local music playback is the primary purpose.
 - Playback reliability takes priority over visual features.
-- The user controls which folders are scanned.
-- Avoid indexing unrelated audio such as messaging-app voice notes unless the user explicitly chooses those locations.
+- The user controls which folders are scanned. Do not index unrelated audio (e.g. messaging-app voice notes) unless the user chooses those locations.
 - Queue management is a core feature, not an afterthought.
 - Shuffle must remain predictable and respect user control.
 - Support standard Android media controls and Bluetooth controls.
-- Keep the application maintainable, stable, and reasonably lightweight.
-- No advertisements, subscriptions, accounts, streaming, analytics, or cloud services without explicit approval.
-- Prefer practical, native-feeling UI over unnecessary visual complexity.
-- Do not imitate other music players blindly. Preserve Nezh's own visual identity.
+- Keep the application maintainable, stable and lightweight. Resource usage is a hard constraint: no polling, timers, wakelocks, persistent services, extra observers or recurring background work without a concrete need.
+- No advertisements, subscriptions, accounts, streaming, analytics or cloud services without explicit approval.
+- Prefer practical, native-feeling UI over unnecessary visual complexity. Preserve Nezh's own visual identity; do not imitate other players blindly.
 
-## 2. Current technical baseline
+## 2. Technical baseline
 
-The following technologies are part of the current project baseline:
+Verified against `gradle/libs.versions.toml` and `app/build.gradle.kts`. Always re-check the Gradle files before relying on a version.
 
-- Language: Kotlin.
-- UI: Jetpack Compose.
-- UI components: Material 3.
-- Build system: Gradle.
-- Build scripts: Kotlin DSL.
-- Dependency catalog: `gradle/libs.versions.toml`.
-- Android application module: `:app`.
-- Namespace: `com.hachicorp.nezh`.
-- Application ID: `com.hachicorp.nezh`.
-- Minimum SDK: API 23.
-- Compile SDK: API 37.
-- Target SDK: API 37.
-- Android Gradle Plugin: 9.5.2.
-- Kotlin: AGP 9 built-in Kotlin support. The `kotlin-android` plugin is not applied; the compiler version is determined by AGP.
-- Compose compiler plugin (`org.jetbrains.kotlin.plugin.compose`): 2.2.10 (the `kotlin` entry in the version catalog).
-- KSP: 2.3.14 (used by the Room compiler).
-- Java source/target compatibility: 11.
-- Gradle wrapper: 9.6.0.
-- Gradle configuration cache: enabled (`gradle.properties`).
-- Media3: 1.11.1 (`media3-exoplayer`, `media3-session`).
-- Room: 2.8.5.
-- AndroidX ExifInterface: 1.3.6, the same version Media3 already ships. It is declared because the playlist covers read the EXIF orientation directly. It was approved by the owner on 2026-12-04.
+- Kotlin, Jetpack Compose, Material 3 (Compose BOM `2026.02.01`). Gradle Kotlin DSL; dependency catalog `gradle/libs.versions.toml`.
+- Single module `:app`. Namespace and application ID: `com.nezhlabs.nezh` (see "Identity" below before changing either).
+- minSdk 23, compileSdk 37, targetSdk 37. Java source/target 11.
+- Android Gradle Plugin 9.5.2 with AGP's built-in Kotlin (the `kotlin-android` plugin is not applied). Compose compiler plugin 2.2.10 (the catalog's `kotlin` entry). KSP 2.3.14 (Room compiler). Gradle wrapper 9.6.0; configuration cache enabled (`gradle.properties`).
+- Media3 1.11.1 (`media3-exoplayer`, `media3-session`).
+- Room 2.8.5. Schemas exported to `app/schemas/` (versioned in Git).
+- Guava 33.3.1-android and AndroidX ExifInterface 1.3.6: the same versions Media3 already ships, declared because Nezh uses `ListenableFuture`/`Futures` and EXIF directly (ExifInterface approved by the owner on 2026-12-04).
+- Other AndroidX: core-ktx 1.10.1, lifecycle-runtime-ktx 2.6.1, activity-compose 1.8.0. Tests: JUnit 4.13.2, androidx.test.ext:junit 1.1.5, Espresso 3.5.1, Compose ui-test-junit4.
+- A Java ALAC decoder (third-party, see Section 4) is the fallback for devices without native ALAC decoding.
+- Release build: R8 optimization enabled (`optimization { enable = true }`) with `packageScope` limited to `androidx.**`, `kotlin.**`, `kotlinx.**`. There is no signing configuration: the release APK is unsigned. versionCode 1, versionName "1.0".
+- `androidResources.localeFilters` = `en`, `es`.
 
-The project uses a single Android application module.
+Do not assume a feature or dependency is absent because it is not listed here. Inspect the project first.
 
-Playback is based on Android Media3. Room is used for persistent library data. Folder access is based on Android Storage Access Framework.
+### Identity
 
-A Java-based ALAC decoder is integrated as a fallback for devices without native ALAC decoding support.
+- Visible name: «Nezh» (`app_name`). Developer identity: NezhLabs. Application ID, namespace and base package: `com.nezhlabs.nezh`. The GitHub repository stays `hachi99/Nezh`.
+- Nezh's own identifiers use the same prefix: internal session actions and extras (`com.nezhlabs.nezh.*` in `PlaybackService` and `NezhPlayer.kt`), the Room schema folder (`app/schemas/com.nezhlabs.nezh.library.db.NezhDatabase/`) and test provider authorities (`com.nezhlabs.nezh.test.*`). Do not reintroduce references to the previous developer identity in code, resources, configuration or documentation.
+- The application ID changed on 2026-12-09 (owner decision): installations made before that are a different Android app, with no upgrade path and no data migration. A new installation starts with empty app data, and music folders must be chosen and authorized again. Changing the application ID again would do the same, and changing the namespace/packages requires moving (never editing) the schema folder. Neither may change without the owner's decision.
 
-These versions describe the known project baseline. Always inspect the actual Gradle configuration and source code before changing or relying on a particular implementation detail.
+#### Launcher icon: technically integrated, design provisional
 
-**Do not assume a feature or dependency is absent simply because it is not mentioned in this document. Inspect the project first.**
+- **The current icon is provisional, not Nezh's final design.** It stays as it is until the owner commissions and provides the definitive icon.
+- Integration (done 2026-12-09): the owner's layers `res/drawable-xxxhdpi/ic_launcher_background.png` (opaque black) and `ic_launcher_foreground.png` (white on transparency), 1024 px each, kept unmodified (in `drawable-xxxhdpi` so they are not enlarged when decoded). `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml` inset the foreground 11% per side so the whole design fits the 66 dp safe zone. API 23–25 use `mipmap-*dpi/ic_launcher.webp` and `ic_launcher_round.webp`, derived from the layers at the same scale. `LauncherIconTest` checks the adaptive layers, the safe zone and the legacy sizes.
+- No monochrome layer, by explicit owner decision: Android 13+ shows the full-color icon. This is intentional and accepted (lint `MonochromeLauncherIcon` is ignored in those XML files).
+- When the definitive design arrives, replace the graphic resources (the two layers and the derived legacy WebP files, and the inset if the new art needs another one) and keep the integration as it is.
 
-### Established architecture
+## 3. Architecture
 
-These are current design decisions. Changing any of them requires approval (Section 3).
+These are established design decisions. Changing any of them requires approval (Section 5).
 
-- **Dependency wiring:** manual, without a DI framework. `NezhApplication` creates the app-wide objects lazily (database, artwork cache, `MusicLibrary`) and owns an application `CoroutineScope` with a `SupervisorJob`. Do not introduce Hilt, Koin, or another DI framework without approval.
-- **UI state:** there is currently no Jetpack `ViewModel` and no Navigation Compose.
-  - `MusicLibrary` and `SectionStore` (the bar's sections) live in `NezhApplication` and survive Activity recreation. `MainActivity` creates the `PlayerConnection`.
-  - The main navigation is a single saveable `Destination` value held by `PlayerScreen` (see "Main navigation" in Section 8).
-  - Adopting `ViewModel` or Navigation Compose is an architecture change and requires approval, even when a roadmap item (search, artist/album/genre browsing) seems to call for it.
+- **Dependency wiring:** manual, no DI framework. `NezhApplication` lazily creates the app-wide objects: `NezhDatabase`, artwork cache, `MusicLibrary`, `PlaybackSessionStore`, `PlaylistStore`, `PlaylistImporter`, `SectionStore`, `SearchSettingsStore` and `LastPlaybackState`, plus an application `CoroutineScope` (`SupervisorJob`, `appScope`).
+- **UI state:** no Jetpack `ViewModel`, no Navigation Compose. App-scoped holders survive Activity recreation; screen state uses `rememberSaveable` (survives recreation and process death while the task exists; it is not durable storage). `MainActivity` creates the `PlayerConnection`. Adopting `ViewModel` or Navigation Compose requires approval.
 - **Playback process model:**
-  - `PlaybackService` is an exported `MediaSessionService` running as a `mediaPlayback` foreground service, so system UI, notifications, Bluetooth, and other media controllers can bind to it.
-  - The player and the `MediaSession` live on a dedicated `HandlerThread` (`NezhPlayback`), accessed through `playerHandler`. Every access to the player or the session, and every player and session callback, happens on that thread.
-  - The UI never touches the player directly. `PlayerConnection` talks to the session through a `MediaController` on the main thread.
-  - `onTaskRemoved` stops the service when no playback is ongoing; ongoing playback continues after the task is removed.
-  - The playback session survives the process and phone restarts (see "Playback session persistence" in Section 7). `PlaybackService` saves it and restores it; nothing else writes it.
-- **Release build:** R8 optimization is enabled for the `release` build type (`optimization { enable = true }`) with `packageScope` limited to `androidx.**`, `kotlin.**`, and `kotlinx.**`. Consider its impact on any code that relies on reflection, and build Release when a change could be affected by it.
-- **Backup:** `android:allowBackup="false"`. The library index, artwork cache, and settings are not included in Android backups. Do not change this without approval.
-
-## 3. Roles and decision-making
-
-The project owner has final authority over product scope and architectural decisions.
-
-Your role is to:
-
-- Implement explicitly approved tasks.
-- Investigate technical problems.
-- Write and maintain tests.
-- Review existing implementations.
-- Identify risks and technical debt.
-- Recommend improvements with clear reasoning.
-
-You may recommend architectural changes, libraries, or improvements, but explain the reason, alternatives, trade-offs, and impact before implementation.
-
-### Approval required
-
-Do not independently:
-
-- Change the application architecture.
-- Add or replace major dependencies.
-- Introduce third-party libraries, codecs, or externally sourced code.
-- Change minSdk, targetSdk, compileSdk, namespace, or application ID.
-- Introduce new Gradle plugins.
-- Add new modules or architectural layers.
-- Change database schemas or persistence strategies.
-- Introduce network services, analytics, or external APIs.
-- Perform broad refactors unrelated to the assigned task.
-- Remove existing functionality, files, or compatibility without justification.
-- Change established product behavior.
-
-When a task requires one of these changes, stop and ask for approval.
-
-Small implementation details within an approved task may be decided independently, provided they do not change architecture, product behavior, or introduce additional obligations.
+  - `PlaybackService` is an exported `MediaSessionService` running as a `mediaPlayback` foreground service, so system UI, notifications, Bluetooth and other controllers can bind to it.
+  - The player and the `MediaSession` live on a dedicated `HandlerThread` (`NezhPlayback`), accessed through `playerHandler`. Every player/session access and callback happens on that thread.
+  - The UI never touches the player: `PlayerConnection` talks to the session through a `MediaController` on the main thread. `MainActivity` connects in `onStart` and disconnects in `onStop`.
+  - `onTaskRemoved` stops the service when nothing is playing; ongoing playback continues after the task is removed.
+  - Do not block the main thread on the player thread, except the existing session creation in `PlaybackService.onCreate`.
+- **Package structure** (`app/src/main/java/com/nezhlabs/nezh/`): `library/` (folders, scanning, metadata, `MusicLibrary`), `library/db/` (Room), `library/artwork/`, `library/playlist/` (store, covers), `library/playlist/imports/` (playlist import), `playback/` (service, connection, queue, session, technical info), `playback/alac/`, `ui/` (screens), `ui/theme/`.
+- **Backup:** `android:allowBackup="false"`. Do not change without approval.
+- No `configChanges` in the manifest: rotation and other configuration changes recreate `MainActivity`. Do not add `configChanges` to avoid recreation; preserve state instead (Section 8, "State and lifecycle").
 
 ## 4. Licensing and third-party code policy
 
 **This is a mandatory project rule.**
 
-Before proposing or implementing any dependency, library, codec, third-party code, or externally sourced implementation that may introduce copyright, licensing, attribution, distribution, or commercial obligations:
+Before proposing or implementing any dependency, library, codec, third-party code or externally sourced implementation that may introduce copyright, licensing, attribution, distribution or commercial obligations:
 
 1. Identify its origin and exact version or commit.
 2. Inspect the actual license and relevant source-file notices.
-3. Identify attribution, redistribution, source-disclosure, modification, and other applicable obligations.
+3. Identify attribution, redistribution, source-disclosure, modification and other obligations.
 4. Explain the implications for Nezh, including APK distribution and the public repository.
 5. Present the findings to the project owner.
 6. Wait for explicit approval before integration.
 
-Do not assume that a library is safe because it is popular, open source, or used by other projects.
-
-Do not assume that downstream projects' practices establish permission or resolve licensing uncertainty.
-
-Do not remove, merge, rewrite, or simplify existing copyright notices or license texts.
-
-Preserve third-party source attribution, license files, provenance documentation, and required notices.
-
-The existing Java ALAC decoder and its associated license documentation must be treated as established project components. Do not replace, rewrite, or alter their licensing documentation without explicit approval.
+Do not assume a library is safe because it is popular, open source or used elsewhere, nor that downstream projects' practices establish permission. Do not remove, merge, rewrite or simplify existing copyright notices or license texts. Preserve third-party attribution, license files, provenance documentation and required notices. The Java ALAC decoder and its license documentation are established components: do not replace, rewrite or alter them without explicit approval. Do not reintroduce FFmpeg without approval and a new licensing review. If licensing is unclear, stop and explain.
 
 ### Byte-for-byte protected files
 
-`.gitattributes` marks the following paths `-text`, which disables end-of-line conversion on every checkout:
+`.gitattributes` marks these paths `-text` (no end-of-line conversion):
 
 - `app/src/main/assets/licenses/**`
 - `app/src/main/java/com/beatofthedrum/alacdecoder/**`
 - `third_party/java-alac-decoder/**`
 
-Their contents fall into three groups.
+Contents:
 
-1. **Upstream license texts, verbatim.** `ThirdPartyNoticesTest` (`app/src/test/java/com/hachicorp/nezh/ui/ThirdPartyNoticesTest.kt`) verifies their SHA-256:
-   - `app/src/main/assets/licenses/Apache-2.0.txt`
-   - `app/src/main/assets/licenses/BSD-java-alac-decoder.txt`, which must also be identical to `third_party/java-alac-decoder/license.txt`
-   - `app/src/main/assets/licenses/Hammerton-ALAC-decoder.txt`, which must also be identical to `third_party/java-alac-decoder/LICENSE-Hammerton.txt`
-   - `app/src/main/assets/licenses/MIT-checker-qual.txt`
-2. **Third-party source and upstream files** from the Java Apple Lossless Decoder at upstream commit `afd5bf30`. `third_party/java-alac-decoder/SOURCE.md` lists their upstream Git blob ids. No automated test checks them; `git hash-object <file>` must equal the listed blob for each unmodified file.
-   - Unmodified: `AlacFile.java`, `LeadingZeros.java`, and `Defines.java` in `app/src/main/java/com/beatofthedrum/alacdecoder/`, plus `third_party/java-alac-decoder/license.txt` and `README`.
-   - Modified by Nezh: `AlacDecodeUtils.java`. The changes are documented in `NEZH-CHANGES.md` and `nezh-changes.diff`.
-3. **Nezh-authored files.**
-   - `app/src/main/java/com/beatofthedrum/alacdecoder/AlacPacketDecoder.java`: an adapter written for Nezh that lives in the third-party package.
-   - Provenance documentation: `third_party/java-alac-decoder/SOURCE.md`, `NEZH-CHANGES.md`, and `nezh-changes.diff`.
-   - Library list snapshots: `app/src/main/assets/licenses/androidx-libraries.txt` and `media3-libraries.txt`. `ThirdPartyNoticesTest` checks their format, not their hash.
+1. **Upstream license texts, verbatim.** `ThirdPartyNoticesTest` (`app/src/test/java/com/nezhlabs/nezh/ui/ThirdPartyNoticesTest.kt`) verifies their SHA-256: `Apache-2.0.txt`, `BSD-java-alac-decoder.txt` (identical to `third_party/java-alac-decoder/license.txt`), `Hammerton-ALAC-decoder.txt` (identical to `third_party/java-alac-decoder/LICENSE-Hammerton.txt`), `MIT-checker-qual.txt`, all in `app/src/main/assets/licenses/`.
+2. **Third-party sources** from the Java Apple Lossless Decoder at upstream commit `afd5bf30`, with upstream Git blob ids in `third_party/java-alac-decoder/SOURCE.md` (no automated check; `git hash-object <file>` must equal the listed blob for unmodified files). Unmodified: `AlacFile.java`, `LeadingZeros.java`, `Defines.java`, `third_party/java-alac-decoder/license.txt`, `README`. Modified by Nezh: `AlacDecodeUtils.java` (documented in `NEZH-CHANGES.md` and `nezh-changes.diff`).
+3. **Nezh-authored files:** `AlacPacketDecoder.java` (adapter in the third-party package); provenance docs `SOURCE.md`, `NEZH-CHANGES.md`, `nezh-changes.diff`; library lists `app/src/main/assets/licenses/androidx-libraries.txt` and `media3-libraries.txt` (`ThirdPartyNoticesTest` checks their format).
 
-Rules:
+Rules: do not edit, reformat, re-encode, normalize line endings or auto-clean these files; do not change their `.gitattributes` entries. Changes to groups 1 or 2 require explicit approval and must update the provenance docs. Group 3 changes only within an approved task and must match what the APK ships.
 
-- Do not edit, reformat, re-encode, normalize line endings, or apply automatic code cleanup to any file in these paths.
-- Do not change their `.gitattributes` entries.
-- Any change to group 1 or 2 requires explicit approval and must update the provenance documentation.
-- Group 3 may change only as part of an approved task, such as a dependency update that changes the shipped library lists. Keep them consistent with what the APK actually ships.
+## 5. Roles, decisions and working procedure
 
-Do not reintroduce FFmpeg or its previous integration without explicit approval and a new licensing review.
+The project owner has final authority over product scope, architecture, dependencies, licensing and priorities. Your role: implement approved tasks, investigate problems, write and maintain tests, review implementations, identify risks, and recommend improvements with reasons, alternatives and trade-offs.
 
-If licensing is unclear, stop and explain the uncertainty rather than making assumptions.
+### Approval required
 
-## 5. Engineering principles
+Do not independently: change the architecture; add or replace major dependencies or Gradle plugins; introduce third-party code; change minSdk, targetSdk, compileSdk, namespace or application ID; add modules or layers; change database schemas or persistence strategies; introduce network services, analytics or external APIs; perform broad refactors; remove functionality, files or compatibility without justification; change established product behavior. When a task needs one of these, stop and ask. Small implementation details inside an approved task may be decided independently.
 
-Follow Clean Code principles and the project’s existing architecture.
+The owner normally assigns work in stages and reviews each one: stop after each stage, do not start the next on your own, and do not declare a stage closed before the owner validates it (often on the Moto G7 Plus).
 
-- Prefer simple, readable, maintainable Kotlin.
-- Follow official Android and Kotlin conventions.
-- Prefer immutable data structures where practical.
-- Keep UI code separate from business logic.
-- Avoid unnecessary abstractions and premature optimization.
-- Do not duplicate logic.
-- Handle errors explicitly; do not silently swallow exceptions.
-- Avoid blocking the main thread.
-- Use coroutines for asynchronous work when appropriate.
-- Respect Android lifecycle and background execution restrictions.
-- Request only the permissions required by a feature.
-- Preserve user data and avoid destructive operations.
-- Consider API 23 compatibility when implementing Android features.
-- Reuse existing components and mechanisms instead of creating parallel implementations.
-- Make the smallest change that correctly solves the assigned problem.
+### Before changing code
 
-Do not create an elaborate architecture before actual requirements justify it.
+1. Read `CLAUDE.md` and `SKILL.md` completely (`SKILL.md` is not loaded automatically; it defines the "ub-mode" workflow: Make it Work → Make it Right → Practice).
+2. Read the relevant source files and existing conventions.
+3. Check the dependency catalog before considering a dependency.
+4. Identify the minimum set of files to change; state assumptions, risks and scope.
 
-KISS (Keep It Simple, Stupid): Prefer the simplest solution that correctly satisfies the requirements. Avoid unnecessary abstractions, layers, indirection, configuration, dependencies, and premature generalization. Do not complicate working code to anticipate hypothetical future needs.
+### While and after implementing
 
-### Development approach
+- Keep changes scoped; no unrelated formatting, refactoring or "improvements"; do not overwrite user work; do not edit generated files or the Gradle wrapper without approval.
+- Prefer tests first (TDD) and see them fail for the expected reason.
+- Report: what changed and why, files touched, tests and builds run with exact results, what was not verified, and the final state.
 
-Follow this sequence:
+### Git
 
-1. **Make it Work:** implement the requested behavior correctly.
-2. **Make it Right:** improve clarity and maintainability without expanding scope.
-3. **Practice:** validate the result through appropriate tests and builds.
+- No commit, push, pull, merge, rebase, checkout, branch switch, reset, stash or history rewrite unless the owner explicitly asks. The owner normally performs Git operations through the IDE.
+- Do not discard uncommitted changes or stage unrelated files. Do not delete backups, fixtures, diagnostics or user data without approval.
+- `SKILL.md` is a versioned project document: do not modify, move, rename or delete it without authorization.
+- Commit messages, when requested, follow the existing style: Conventional Commits in English, lowercase (e.g. `feat(playlists): add playlist import from itunes`).
 
-Prefer tests before or alongside implementation when practical.
+### Communication
 
-## 6. Android application guidelines
+Be concise, technical and transparent. Before a significant decision, explain what must change, why, alternatives and trade-offs. If requirements are ambiguous, ask instead of inventing behavior. Distinguish confirmed facts, inferences, hypotheses and unverified assumptions. Do not overstate test coverage. The owner reads reports in Spanish.
 
-- Use Jetpack Compose for new UI.
-- Keep composables focused and reusable when appropriate.
-- Do not put database, file-scanning, or playback logic directly inside composables.
-- Keep playback behavior independent from screen lifecycle.
-- Treat background playback and media-session integration as dedicated concerns.
-- Prefer Android Storage Access Framework or other approved storage APIs for user-controlled file access.
-- Never scan the entire device storage without explicit product approval.
-- Do not assume filesystem paths are always directly accessible on modern Android versions.
-- Preserve Android media controls and Bluetooth integration.
-- Avoid changing playback behavior as a side effect of visual UI changes.
+## 6. Engineering principles
 
-## 7. Music library and playback
+- Simple, readable, maintainable Kotlin; official Android and Kotlin conventions; immutable data where practical.
+- Keep UI separate from business logic; no database, file-scanning or playback logic in composables.
+- Do not duplicate logic; reuse existing components and mechanisms instead of parallel implementations.
+- Handle errors explicitly; never swallow exceptions silently.
+- Never block the main thread; use coroutines for asynchronous work.
+- Respect lifecycle and background execution limits; request only the permissions a feature needs.
+- Preserve user data; avoid destructive operations.
+- Keep API 23 compatible: lint must report no `NewApi` (e.g. `Comparator.thenComparing` needs API 24; use Kotlin's `thenBy`/`compareBy`).
+- KISS: the smallest change that correctly solves the problem; no speculative abstractions.
 
-### Library
+### Android guidelines
 
-The library is based on user-selected music folders.
-
-Respect existing behavior for:
-
-- SAF folder permissions.
-- Folder persistence.
-- Background scanning and indexing.
-- Metadata extraction.
-- Artwork handling and caching.
-- Exclusion of `.nomedia` subtrees.
-- Track identity (`TrackIdentity`): SAF authority plus document id. The same file reached through nested authorized folders is one track. Content hashes are deliberately not used.
-- Inaccessible folders.
-
-There is currently no detection of duplicate songs by content or metadata. Duplicates inside the playback queue are allowed by design (see Queue management).
-
-#### Metadata fields
-
-- Read by `PlatformMetadataReader` (`MediaMetadataRetriever`) for every track: title, `artist`, `albumArtist`, album, `genre`, `year`, `trackNumber`, `discNumber`, duration, format and the embedded cover. Stored in `tracks` (Room v3) and carried by `Track`.
-- `artist` is the track's performer and `albumArtist` the album's; they are stored as tagged and never mixed. `Track.performer` (artist, else album artist) is what the UI shows and groups by artist; `Track.albumOwner` (album artist, else artist) owns the album.
-- `genre` is the whole field as tagged, never split (several values in it stay one genre).
-- `tagNumber` and `tagYear` (`TagValues.kt`) parse "3/12" and "2001-05-04". The totals are not kept. `METADATA_KEY_NUM_TRACKS` is the file's number of streams, never the album's tracks.
-- For MP3, `Id3Tag` (Nezh's own reader) also gives TPE2, TCON, TYER/TDRC, TRCK and TPOS when the platform's reading may be wrong or missing, with the same merge rule as the other fields. The platform does not read ID3v2.4's TDRC, so a missing year triggers it too.
-- Measured per format (`TagFormatMatrixTest`, fixtures from `tools/fixtures/make_tag_fixtures.py`, API 29 and 37 emulators, same results except where noted):
-  - MP3 ID3v2.3, MP3 ID3v2.4, FLAC and M4A: artist, album artist, album, genre, track and disc numbers are read. The year: MP3 v2.3 and M4A through YEAR, FLAC through DATE, MP3 v2.4 only through `Id3Tag`.
-  - M4A: Android reports the file's creation time as DATE (`19040101T000000.000Z` when unset); `tagYear` rejects it.
-  - FLAC with two GENRE comments: Android gives one value (measured: the last).
-  - ID3v1-style numeric genre "(17)": API 29 returns it as stored, API 37 as "Rock". When `Id3Tag` reads a Unicode-declared TCON, the stored text wins on both.
-  - WAV (RIFF INFO): Android reads no tags at all; WAV tracks have only their file name.
-  - Ogg Vorbis/Opus: not measured; no fixture can be made without an encoder (see `tools/README.md`).
-
-#### SAF permissions as the source of truth
-
-- Persisted SAF permissions are the only authority for reading a folder. Room rows describe what Nezh knows about folders and tracks; they never grant access.
-- Folders that lose their persisted permission are marked, never removed automatically.
-- `FolderStore` (SharedPreferences) holds the folder list format used before the Room index existed. It is kept only for the one-time migration into Room.
-
-#### Artwork storage
-
-- Covers are stored in a private persistent directory (`filesDir/artwork`), not in `cacheDir`, which Android may clear at any time.
-- The cache deduplicates covers by image hash and enforces a size budget (`ArtworkCacheManager.DEFAULT_BUDGET_BYTES`, currently 100 MB). Eviction may remove covers that tracks still reference; they are regenerated as needed.
-
-#### Room schema and migrations
-
-- The database (`NezhDatabase`, file `nezh-library.db`) is at schema version 5 with `exportSchema = true`. Schemas are exported to `app/schemas/` and versioned in Git.
-  - Version 1: the library tables `folders`, `tracks`, `folder_tracks` and `artwork`.
-  - Version 2 (`MIGRATION_1_2`) adds `playback_session` and `playback_queue_entries` and does not touch the library tables. `NezhDatabaseMigrationTest` checks it on a real version 1 file built from `schemas/1.json`; it does not need `room-testing`.
-  - Version 3 (`MIGRATION_2_3`, approved on 2026-12-02 for the collections milestone) adds `albumArtist`, `genre`, `year`, `trackNumber` and `discNumber` to `tracks`, all nullable, and marks every track whose metadata was read (`READ`) as `PENDING`.
-    - The next scan of each folder (every app start scans) reads those files again, once. Until then each track keeps everything it had: `PENDING` only changes the state, so the library and the playback session are untouched. Afterwards only changed files are read again, as before.
-    - Tracks that had failed are retried by the usual weekly full reconciliation.
-    - `NezhDatabaseMigrationTest` checks it on a real version 2 file (library and saved session); `LibraryIndexTest.tracksIndexedBeforeVersion3AreReadAgainOnceAndKeepTheirMetadataMeanwhile` checks the re-read.
-    - A file that cannot be read during that re-read loses its metadata, as any changed file that fails does (existing behavior, unchanged).
-  - Version 4 (`MIGRATION_3_4`, approved on 2026-12-03 for Playlists Core) only creates `playlists` and `playlist_entries` with their indices (see "Playlists (Core)" in Section 8); no table of version 3 is touched. `NezhDatabaseMigrationTest` checks it on a real version 3 file (library, artwork and saved session unchanged, cascade, unique positions) on API 23, 29 and 37.
-  - Version 5 (`MIGRATION_4_5`, approved on 2026-12-04 for Playlists Plus) adds the nullable `TEXT` columns `description` and `coverFile` to `playlists`, with two `ALTER TABLE` statements only. No table is rebuilt.
-    - Existing playlists get `null` in both columns.
-    - `NezhDatabaseMigrationTest` checks it on a real version 4 file on API 23, 29 and 37: ids, names, positions, dates, entries and every other table are unchanged, and the unique index and the cascade still hold.
-- Every schema change requires prior approval (Section 3).
-- An approved schema change must:
-  - increment the database version;
-  - provide an explicit `Migration` that preserves existing user data;
-  - commit the newly exported schema JSON alongside the code;
-  - include a migration test.
-- Do not use `fallbackToDestructiveMigration` or any other mechanism that silently deletes user data.
-- Do not edit exported schema files manually.
-- The playback session (queue, position, shuffle, repeat) is stored in the same database since version 2. See "Playback session persistence" below.
-
-Do not modify Room, SAF, scanning, or indexing unless directly required by the assigned task and approved.
-
-### Playback
-
-Reliable playback is the highest technical priority.
-
-The application uses Media3 and its existing playback architecture.
-
-Preserve:
-
-- Background playback.
-- Media session behavior.
-- Notification controls.
-- Audio focus handling.
-- Playback error handling.
-- Existing supported formats and decoder fallback behavior.
-- Queue identity and current playback state.
-
-Do not introduce a second playback engine or parallel queue implementation.
-
-Respect the playback threading model described in Section 2: player and session access only on the player thread, and UI access only through `PlayerConnection` and its `MediaController`. Do not block the main thread waiting on the player thread, except for the existing session creation in `PlaybackService.onCreate`.
-
-Do not modify the ALAC decoder or renderer integration without a concrete technical reason and explicit approval.
-
-### Queue management
-
-Queue management is a central product feature.
-
-Preserve the existing queue architecture and behavior.
-
-When implementing queue features, consider:
-
-- Current track identity.
-- Pending tracks.
-- Playback history.
-- Duplicate tracks.
-- Shuffle state.
-- Repeat state.
-- Manual reordering.
-- Next-track behavior.
-- Queue replacement versus insertion.
-
-Do not treat shuffle as a simple random sort if the existing implementation maintains additional state.
-
-Manual queue operations must not unexpectedly interrupt current playback or corrupt playback history.
-
-Reuse the existing shuffle and queue mechanisms wherever possible.
-
-The queue is saved and restored with the playback session (see "Playback session persistence").
-
-### Playback session persistence
-
-When Nezh opens after the process died, the app was closed or the phone restarted, the last playback session comes back. It is always restored paused, even if it was playing before.
-
-What is saved:
-- the queue and its order, with each entry's `entryId` (duplicates of one track stay separate entries);
-- the current entry and its position;
-- shuffle and its exact `NezhShuffleOrder` order;
-- repeat;
-- the "play next" block, with its members in order;
-- `wasPlaying`, for diagnostics only.
-
-Storage (Room v2):
-- `playback_session` is a single row (`id = 0`).
-  - No row: no session was ever saved.
-  - A row without entries: the user emptied the queue. It is restored empty, never as an older queue.
-- `playback_queue_entries` has one row per entry: `queueIndex`, `entryId` (unique), `trackId`, `documentUri`, and `shufflePosition` (only when shuffle is on).
-  - There is no foreign key to `tracks`: a track leaving the index never deletes a queue entry.
-  - `documentUri` is the entry's locator, not a copy of metadata. It lets an entry whose track left the index still be rebuilt.
-- Code: `PlaybackSessionStore`, plus the pure model and rules in `PlaybackSession.kt` (`restorePlan`, `toRows`/`savedSessionOf`, `then`, `savedPosition`).
-
-Ownership:
-- `PlaybackService` (`SessionKeeper`, on `NezhPlayback`) is the only writer and the only restorer.
-- ExoPlayer stays the authority of the live state, and `NezhShuffleOrder` of the order. The saved session is a copy of the player's state, never a second queue.
-
-Restore:
-- It is read in the background when the service is created, and applied on the player thread, directly on ExoPlayer. It never goes through `MediaController`: `onAddMediaItems` would give every entry a new id.
-- Order of operations:
-  1. shuffle and repeat, on the empty queue, so `ShuffleFromCurrentTrack` makes no order;
-  2. `setMediaItems` with the saved ids, current entry and position;
-  3. `setShuffleOrder(NezhShuffleOrder.ofPlayOrder(...))`, replacing the order `setMediaItems` made;
-  4. the "play next" block;
-  5. `playWhenReady = false`, then `prepare()`.
-- Every saved entry is restored. Each item is rebuilt from the index when it knows the track, else from its saved `documentUri`. The restore does not depend on `MusicLibrary` being loaded, so it also works when another controller starts the service.
-- A finished queue, or a position at the end of the entry, is restored at the start of that entry.
-- The user's action wins. Anything that sets or changes the queue before the saved session is applied cancels the restore: a queue command, new items, or a timeline, shuffle or repeat change. An empty player alone does not count: the user may have emptied it.
-- Nothing is saved until the restore is applied or given up, so a service starting empty can never overwrite the saved session.
-- No boot receiver, media button receiver or `onPlaybackResumption`: the session is restored only when Nezh, or another controller, starts the service.
-
-Saving:
-- A change to the queue, the current entry, shuffle or repeat saves the whole session. This is detected with `Player.Listener.onEvents`, plus an explicit save after each of Nezh's queue commands.
-- Play/pause, a seek, stop and the end of playback save the position. So does a timer every 10 s while it plays.
-- `onDestroy` is not a save point: the process may die without it. At most the last ~10 s of position can be lost.
-- One writer thread: saves never overtake each other, pending saves merge into the latest, and the whole session is replaced in one transaction.
-- The player thread never waits for Room. Emptying the queue is saved at once, with no debounce. The only window is the time to commit the write.
-
-Library pruning (`MainActivity.keepQueueWithinLibrary`, `QueueFilter`):
-- It handles only the entries of folders the user removed from the library.
-  - An entry whose track is still in a configured folder is relocated to that folder's file. Example: nested folders `Music` and `Music/Rock`, with `Music` removed. This applies even if that folder has no permission right now.
-    - Where it goes: `TrackDao.locations` reads `folder_tracks`, which covers every configured folder whatever its status. `preferredLocations` picks a folder whose permission is held, else the first in the user's order.
-  - The other entries of a removed folder leave the queue.
-- Relocation happens before the removal:
-  - `MusicLibrary.removeFolder(key, beforeRemoval)` computes the relocations and calls `beforeRemoval` before deleting anything or releasing the permission. `MainActivity` passes `PlaybackSessionStore.relocate`.
-  - The store's single writer updates the saved entries in one transaction.
-  - If `PlaybackService` is alive (it registers with `attach`/`detach`), the writer then tells it. The service moves its live queue on its thread, with the `RELOCATE_ENTRIES` logic, and saves.
-  - The relocation ends after that save is written.
-  - A service restoring at the same time either reads the moved session, or gets the move after its restore: both go through the writer and then the player thread, in order.
-  - Media3 cannot change an item's file in place. `replaceMediaItem` adds the new item and removes the old one, and `NezhShuffleOrder` places it in the old one's position. The current entry is prepared again at its position, with play/pause unchanged.
-  - The entry keeps its id, its place in the queue, its exact place in the shuffle order and its place in the "play next" block.
-- Waiting for the relocation (`SessionRelocation`):
-  - If it has not started after 2.5 s, it is cancelled and never runs. Once started, it is waited for up to 10 s.
-  - If it did not finish, the folder is not removed. The user sees the "folder list could not be saved" notice and can retry, and nothing changes the session after a permission is released.
-- The pruning above is a safety net. `MainActivity` gives it the same Room locations (`MusicLibrary.locationsOf`), so it relocates rather than removes too.
-- Entries stay in the queue, and in the saved session, when their folder lost its permission, is unavailable or is still scanning, and when a scan no longer finds their file.
-- Playing such an entry reports the existing permission or file error. (Owner decision, 2026-12-02.)
-
-## 8. Current product status and roadmap
-
-This section describes known project status, not a substitute for inspecting the actual source code.
-
-### Existing functionality
-
-The project already includes:
-
-- Local music playback.
-- User-selected music folders.
-- Persistent library indexing using Room.
-- Metadata and album artwork handling.
-- Media3-based playback.
-- Background playback and media notifications.
-- Queue and shuffle functionality.
-- ALAC decoding fallback for devices without native support.
-- A third-party licenses screen.
-- A library-wide "Aleatorio" action that replaces the queue with the entire music library, enables shuffle, and starts at a random track (`PlayerConnection.shuffleAll`).
-- Advanced in-session queue management, committed in `d07dd04` (details below).
-- A persistent playback session, restored paused after the process dies or the phone restarts (see "Playback session persistence" in Section 7). Implemented on 2026-12-02; check `git status` / `git log` to see whether it has been committed.
-- Now Playing's segmented seek bar and the cover gestures (lyrics, track swipes, rewind / fast-forward), committed in `937d656` (details below).
-- The main navigation: a bottom bar with seven sections, including the Más screen, committed in `a87970b` (details below). The Géneros section was added after `044d3b1`; check `git status` / `git log` to see whether it has been committed.
-- Automatic English/Spanish localization (see "Language and localization"). It was implemented after `a87970b`; check `git status` / `git log` to see whether it has been committed.
-- Library search in the Buscar section, with its contextual queue and the persistent «Reproducir coincidencias» checkbox (see "Library search (Buscar)"), committed in `def689b`.
-- Artistas, Álbumes and Géneros, with their pages (see "Artistas, Álbumes and Géneros"). Implemented on 2026-12-02; check `git status` / `git log` to see whether it has been committed.
-- Local playlists, Core (see "Playlists (Core)"), committed in `153b266`.
-- Playlists Plus, milestones P1–P5 (see "Playlists Plus"), implemented on 2026-12-04:
-  - the shared detail header;
-  - Room v5;
-  - name and description editing;
-  - custom covers.
-  - Check `git status` / `git log` to see whether they have been committed. P6 (iTunes XML) is not implemented.
-
-Do not implement these features again without first inspecting their current implementation.
-
-### Advanced queue management (committed in `d07dd04`)
-
-The feature was implemented in five stages and integrated by the owner in a single commit. Its decisions, validation, residual risks and process deviations, as recorded at approval:
-
-- Advanced queue management, implemented in stages. Progress:
-  - Stage 1 (completed and approved): a unique id (UUID) for every queue entry, assigned by `PlaybackService` and exposed as `QueueItem.entryId`.
-  - Stage 2 (completed and approved): serialized channel of custom session commands, and shuffle moved to it (`SET_SHUFFLE`). Trusted controllers no longer have the standard shuffle command.
-  - Stage 3 (completed and approved): manual reordering through `MOVE_ENTRY` (entry ids, relative destination, `expectShuffle`). Without shuffle it moves the playlist; with shuffle it changes only `NezhShuffleOrder`. Standard moves are refused by the session's `ForwardingPlayer`. The UI shows moves optimistically (correlated by `opSeq`) and a snackbar when one is refused.
-    - Dragging with shuffle on was deferred to stage 5, which now implements it.
-  - Stage 4 (completed and approved): "Reproducir a continuación" and "Agregar a la cola" in each song's menu (only those two actions), and queue edits by entry id.
-    - `PLAY_NEXT` inserts right after the play-next anchor while it is upcoming, else right after the current entry, in the queue and in the shuffle order. Existing entries keep their relative order. (In stage 5 the single anchor became the play-next block described below.)
-    - `ADD_TO_QUEUE` appends to the end of the queue and, with shuffle, to the end of the play order. Consecutive additions keep their order, and the anchor is not affected.
-    - With an empty or finished queue, both start playing the song.
-    - Remove, clear upcoming, tapping a queue row, and library pruning use `REMOVE_ENTRY`, `CLEAR_UPCOMING` and `PLAY_ENTRY` by entry id. Replacing the queue, transport controls and repeat stay standard Media3 commands.
-    - Insertions with shuffle place the new entry through a one-time `NezhShuffleOrder.NextInsertion` placement, set on the player thread right before `addMediaItem`.
-    - The Next buttons in Now Playing and `MiniPlayerBar` use `PlaybackUiState.canSkipToNext`, which is Media3's own `COMMAND_SEEK_TO_NEXT` availability. It follows the queue, shuffle and repeat (Repeat All wraps around; Repeat One does not count).
-    - Validated on the emulators and, for the song menu with a real library, on the owner's Moto G7 Plus (`SongMenuOnLibraryTest`, which skips when the library is empty).
-    - Known and not yet investigated:
-      - `QueueDragUiTest.aRefusedMoveShowsOneMessageAndTheQueueShowsThePlayersOrder` has failed on the first run after an emulator cold boot.
-      - `UnicodePlaybackTest.everyUnicodeCombinationIsIndexedWithItsOwnTextAndActuallyPlays` fails intermittently in full playback-package runs (metadata stage).
-      - "Play next" with shuffle produces one more Timeline update than without shuffle in large queues; its cause is not proven.
-  - Stage 5 (completed and approved, with fixes C1 and `QueueCommandChannelTest`): manual reordering with shuffle on, and the final queue screen. The final technical audit found no known blocking defect and rated it "apto con reservas"; the reservations are listed below.
-    - `QueueTab` offers dragging and the accessibility actions "Subir"/"Bajar" in both modes. The list always shows the order that plays. With shuffle on, a move changes only `NezhShuffleOrder`, never the base playlist. The current song cannot be moved.
-    - The note asking to turn shuffle off in order to reorder was removed, together with its string (`queue_shuffled_note`).
-    - `PlayerConnection.moveInQueue` takes positions in the list shown (`QueueSnapshot.shownOrder()`, pending optimistic moves included) in both modes.
-      - It finds the current entry's position in that order; with shuffle on, that is not `currentMediaItemIndex`.
-      - It translates a drop with the pure function `dropAfter` (`QueueMoves.kt`): the destination is computed on the order without the moved entry, so it matches `planMove` in the service.
-      - It sends `expectShuffle = snapshot.shuffled`.
-    - While a shuffle change is on its way (`PlaybackUiState.shuffleChanging`: the shown shuffle mode differs from the snapshot's), the screen shows no drag handle and offers no gesture and no "Subir"/"Bajar". `moveInQueue` refuses the move, and the service keeps checking `expectShuffle`. `canReorder` is a `pointerInput` key, so a drag in progress is cancelled when the change starts.
-    - Turning shuffle off restores the base order from the current song. Moves made only while shuffling are discarded, removed songs do not come back, and songs already played while shuffling may be upcoming again. Turning shuffle on again makes a new random order.
-    - Removal is unchanged: `REMOVE_ENTRY` by entry id in both modes, the current song protected, history removal kept, and no optimistic view for removals.
-    - The play-next block: `PlayNextAnchor` holds an ordered list of entry ids instead of a single anchor.
-      - `PLAY_NEXT` inserts after the block member that is upcoming and latest in the play order. The block need not be contiguous. With no upcoming member, it inserts right after the current entry.
-      - A member leaves the block when it is moved by hand (wherever it lands) or removed, library pruning included.
-      - A member also leaves when it stops being upcoming: it plays, or playback jumps past it. `PlayNextBlockKeeper` (`onMediaItemTransition`, player thread) does this, so going back does not bring it back. Repeat One does not change the block.
-      - Moving other songs, and `ADD_TO_QUEUE`, do not change membership.
-      - The block is emptied when shuffle changes, by `CLEAR_UPCOMING`, by an accepted queue replacement (`onSetMediaItems`), when a song starts playing in an empty queue, and when the queue becomes empty (fix C1).
-    - Fix C1 (crash when the queue is emptied):
-      - Defect: with shuffle on and a non-empty block, emptying the queue made `PlayNextBlockKeeper.onMediaItemTransition` call `NezhShuffleOrder.positionOf` on an empty order. The `ArrayIndexOutOfBoundsException` on `NezhPlayback` crashed the app.
-      - Two paths triggered it: `REMOVE_ENTRY` with `keepCurrent = false` (library pruning), and the standard `clearMediaItems()`. Media3 reports the transition synchronously, inside the call that empties the queue, before `entryChanged` runs.
-      - Fix: if the timeline is empty, the listener empties the block and returns without looking up any position. Only that listener changed; `NezhShuffleOrder` and `PlayNextAnchor` did not.
-      - Regression tests in `QueueInsertTest`:
-        - Two tests remove every entry or clear the queue. Both crashed the app before the fix, with the same stack trace, and both pass after it.
-        - A third removes the current song without emptying the queue. It passed before and after the fix; that path never crashed.
-        - The tests also check that, after the queue is emptied, "Agregar a la cola" plays, "Reproducir a continuación" goes right after the current song, and an added song goes last.
-      - Every other call to `positionOf` runs only with a non-empty queue (`insertNext`, and `moveEntry` after `indexOfEntry`). Checked by inspection.
-    - Fix in `QueueCommandChannelTest.customCommandsRunInTheOrderTheyWereSent` (test only):
-      - The test failed intermittently (7/30 and 14/30 in isolated runs, with and without C1): the last result was missing from the list.
-      - Cause: Guava's `AbstractFuture.complete()` releases the threads waiting in `get()` before it runs the listeners. The test read the list before the last listener had run. Media3's future is a Guava `AbstractFuture`.
-      - Fix: the test waits until all 21 results are recorded, then checks the exact FIFO order `[0..20]` and the final shuffle state as before. After the fix it passed 30/30 in isolated runs.
-      - This was a race in the test, not in production: it could only cause false failures, never false passes.
-    - Validation of the final code, on emulators only:
-      - JVM tests: 211/211.
-      - Playback package (API 37): 121/121.
-      - UI package (API 29): 33 run, 32 passed, 1 skipped (`SongMenuOnLibraryTest`, which skips when the emulator's library is empty).
-      - `assembleRelease` (R8) and `lintVitalRelease` pass. They last ran after fix C1; after the test-only change Gradle reported them up to date.
-      - The installed APKs match the final build (same hash).
-    - Residual risks and limitations:
-      - Not verified on physical hardware, nor with real TalkBack: "Subir"/"Bajar" were invoked through semantics.
-      - No tests were run against the release (R8) APK.
-      - No test can observe the block being emptied on queue replacement (`onSetMediaItems`), because entry ids are never reused. It is defense in depth.
-      - A theoretical race, not reproduced and present since stage 4: a "Reproducir a continuación" that arrives within milliseconds of a track ending could land before the new current song. It is inherent to Media3's asynchronous model.
-      - Accepted without action: minor findings M1–M5 from the audit (a list copy per transition, `shuffleChanging` with an empty queue, field order, a JVM test that uses repeated ids, a log message).
-      - Intermittent failures, not yet investigated:
-        - `UnicodePlaybackTest` (listed under stage 4).
-        - `QueueDragUiTest` after an emulator cold boot (listed under stage 4).
-        - `FormatCompatibilityTest.formatMatrix` failed once (three MP3s "no se reproduce completo") during a run that overlapped a Gradle build on the host, and passed when repeated without that load. The suspected cause is host load; this is not proven.
-      - Do not run Gradle builds on the host while instrumented tests are running.
-    - Deviations from the `SKILL.md` process in stages 1–5, recorded as they happened:
-      - TDD: the stage 5 JVM tests were written before the code, but were not run to see them fail. The instrumented and UI tests were written after the code. Only the C1 regression tests were seen failing for the expected reason before the fix.
-      - The `crapper`, `dryer` and `mutator` tools do not exist in the repository or the environment and were not used. No CRAP or duplication measurement was made.
-      - Mutation testing was manual only. Nine hand-picked mutants: 6 in `QueueMoves.kt` (5 killed, 1 equivalent), 2 in `QueueTab` (killed), and the removal of `PlayNextBlockKeeper` (killed by 2 instrumented tests). There was no systematic sweep.
-      - The log of actions and reasons was kept only partially, in the reports.
-  - The owner integrated the whole feature in a single commit, `d07dd04`, after approving stages 1–5.
-
-### Now Playing: seek bar and cover gestures (committed in `937d656`)
-
-- Seek bar (`ui/SegmentedSeekBar.kt`, "Retro Accent"):
-  - It replaces the Material `Slider` in `PositionBar`.
-  - Segments are 4 dp wide, with a 2 dp gap, 14 dp tall, inside a 48 dp touch area. Played segments use `colorScheme.primary`; pending segments use `outlineVariant`.
-  - Tapping or dragging seeks once, on release. A cancelled gesture (delivered by Compose as an already-consumed release) does not seek. Accessibility services can set the progress.
-- Cover gestures (`ui/PlaybackGestures.kt`, `coverGestures`): one recognizer, so one touch is never two gestures. The cover is split into three thirds, and the zone is that of the touch-down point.
-  - A tap in the center third shows or hides the lyrics. A tap in a side third does nothing; a hold in the center third does nothing.
-  - A hold in the left third rewinds; a hold in the right third fast-forwards. Movement after the hold has started is ignored.
-  - A horizontal swipe from any zone changes the track. **Swipe left = next track, swipe right = previous track.** The owner confirmed this direction twice on 2026-12-01; if a request says otherwise, ask before changing it.
-  - A swipe needs at least 64 dp of travel, at least 400 dp/s of velocity at release, and a horizontal distance of at least twice the vertical one. It uses `seekToNextMediaItem` / `seekToPreviousMediaItem` (never a restart of the current track), gated by `canSkipToNext` / `canSkipToPreviousTrack`.
-  - Scanning (`TrackScan`) starts at 4× real time, doubles every second, and is capped at 32×. It seeks once every 200 ms, only within the same queue entry (`seekWithinEntry`), and stops 1 s before the end so the track never changes. It never touches play/pause.
-  - Accessibility custom actions "Retroceder" / "Avanzar" step 10 s.
-- The gesture loop outlives recompositions and track changes, so its callbacks must read the current state through `rememberUpdatedState`.
-
-### Main navigation (committed in `a87970b`)
-
-- The bottom bar (`SectionBar` in `ui/MainNavigation.kt`) has seven sections. Their default order is Música, Artistas, Álbumes, Géneros, Playlists, Buscar and Más.
-  - The six normal sections can be hidden, all six at once included.
-  - Más can never be hidden, but it can be reordered like the others.
-  - The full order of the seven sections is kept.
-- Géneros (added on 2026-12-02) is hidden by default (`Section.hiddenByDefault`), so the default bar shows six sections and does not scroll on common phones.
-  - New installs: Géneros sits after Álbumes, hidden. It opens from Más › Secciones ocultas, and Editar secciones can show it and move it.
-  - Configurations saved before Géneros existed keep their bar unchanged. Géneros is added at the end of the order, hidden.
-  - General rule (`SectionLayout.of`): a section missing from a stored order is added after the others, in its default order, with its default visibility.
-  - With all seven sections visible, the bar probably scrolls sideways on 360–411 dp phones. This is an estimate, not measured.
-- The model lives in `ui/Sections.kt`. `SectionLayout` can only be built valid: every section exactly once, and Más never hidden.
-- Persistence: `SectionStore` (SharedPreferences file `sections`) stores the order, the hidden sections and the last section visited.
-  - It is read once on a background thread; the screen waits for it.
-  - Each section is stored with a fixed key (`Section.key`). Never change those keys: doing so would lose every user's configuration.
-  - Damaged stored values are repaired, not fatal.
-- Start: the last section visited if it is still in the bar; else Música; else Más.
-- Más lists, in this order:
-  - the hidden sections, a group shown only when there are any;
-  - Editar secciones;
-  - Carpetas de música (the SAF folder management, unchanged);
-  - the license notice.
-- Pages opened from Más keep Más selected in the bar, and Back returns to Más. A hidden section opened from Más is shown normally but stays hidden.
-- Editar secciones: a switch per normal section; Más shows "Siempre visible". A long press and drag reorders a row, reusing the queue's drag math. "Subir" / "Bajar" are offered to accessibility services.
-- The mini player is unchanged and sits right above the bar in every section. Changing section never touches playback, the queue, shuffle, repeat or the play-next block (`MainNavigationPlayerTest`).
-- Now Playing opens over the section, which stays composed under it. Opening it (`openNowPlaying` in `PlayerScreen`) clears the focus of what it covers, so a focused field cannot keep or bring back its keyboard over Now Playing, for example after unlocking the phone (`SearchKeyboardNowPlayingTest`). Only that transition clears focus; the keyboard is not hidden anywhere else.
-- The bar keeps every label whole:
-  - Labels shrink down to 10 sp (scaled by the user's font size).
-  - If they still do not fit, or an item would be narrower than 48 dp, the bar scrolls sideways.
-  - The bar does not scroll by itself to show the selected section.
-- Playlists is described in "Playlists (Core)" (the section placeholder, `SectionPlaceholder`, was removed: it had no other use). Buscar is the library search (see "Library search (Buscar)"); Artistas, Álbumes and Géneros are described in "Artistas, Álbumes and Géneros".
-- The bar's new icons are Material Design icons (Apache 2.0), the source already acknowledged in the license notice. Each file names its icon.
-
-### Library search (Buscar)
-
-- In memory, over `LibraryState.tracks`; no Room queries. Code: `ui/LibrarySearch.kt` (pure functions) and `ui/SearchScreen.kt`.
-- Fields: title, artist (`Track.performer`), album and file name without extension. Not genre, not folder paths.
-- Matching (`searchKey`, `search`): case and Latin accents ignored ("ñ" folds to "n"); punctuation and signs are separators; other scripts are kept as they are. Every word of the query must be part of at least one field. `isLatin` replaces `Character.UnicodeScript` (API 24); `LibrarySearchTest` checks it against every letter.
-- The searchable text is built once per library version, and each query runs after a 200 ms pause, both off the main thread. Results of another library version are never shown nor played.
-  - A library version is compared by content (`==`), never by identity. `MusicLibrary` builds a new `tracks` list on every update, including the ones that change no track (a scan starting or ending), and Compose effect keys compare with `equals`. An identity check (`===`) left Buscar blank for every query after the startup scan (fixed 2026-12-07, found on the Moto).
-  - A test that replaces the whole `LibraryState` with an equal one does not reach the screen: Compose skips the call. Change another field too, as the scan does (`SearchScreenUiTest.equalLibrary`).
-- Results are grouped by artist (`searchGroups`):
-  - artists alphabetically (collator at secondary strength; artists equal at that strength are one group, headed by the spelling of its first song);
-  - songs alphabetically within each artist (library order, `TitleOrder`);
-  - songs without an artist (none or blank) last, under «Artista desconocido» / «Unknown artist»;
-  - compact sticky headers (`LetterHeader`), the same `SongRow` and menus as Música; the count is of songs, not artists.
-- Tapping a song replaces the queue through `PlayerConnection.playTracks` (`PlayerActions.onPlayTracks`), and the song plays first:
-  - «Reproducir coincidencias» checked: every match, in the order shown, starting at that song;
-  - unchecked: that song alone.
-  - It is an ordinary queue: no second queue and no new service command. Shuffle, Repeat, "Reproducir a continuación", "Agregar a la cola" and the persistent session keep their own rules (owner decision, 2026-12-02): with Repeat All it wraps to the first match; with shuffle the song tapped plays first and the other matches follow at random, as in Música.
-- «Reproducir coincidencias» is a checkbox under the field, above the results; it is not shown when the library is empty.
-  - On by default on new installs.
-  - Stored by `SearchSettingsStore` (SharedPreferences file `search`, key `play_matches`), as `SectionStore` stores the sections: read once on a background thread; `MainActivity` waits for it with the sections. It lives in `NezhApplication`, so it survives section changes, Activity recreation and app restarts.
-- The query is kept while another section is shown (`rememberSaveable` in the section's saved state).
-- Tests: `LibrarySearchTest` and `SearchGroupsTest` (JVM); `SearchScreenUiTest`, `SearchPlaybackTest` (real player: both modes, menus, shuffle, repeat, saved session), `SearchSettingsStoreTest`, `SearchKeyboardNowPlayingTest` and `SearchBenchmarkTest` (instrumented, API 29).
-- The owner tested it by hand on the Moto G7 Plus (Android 15) on 2026-12-02, with the keyboard fix: all correct. No automated tests were run on that device.
-
-### Artistas, Álbumes and Géneros
-
-- Derived in memory from `LibraryState.tracks` (`libraryCollections` in `ui/LibraryCollections.kt`, pure); no Room tables or queries of their own.
-  - Made off the main thread once per library version and shared by the three sections (`CollectionsCache` in `ui/CollectionScreens.kt`). While a newer version is grouped (a scan), the previous one stays shown; it holds tracks, never positions.
-  - Measured (`CollectionsBenchmarkTest`, API 29 emulator, median of 5): 1,000 tracks 38 ms, 10,000 tracks 196 ms, 50,000 tracks about 960 ms. Not measured on a phone.
-- Names are compared as in Buscar: the collator at secondary strength, so names differing only in case are one entry, shown with the spelling of its first song in library order. Names are never split or rewritten.
-- Albums: identified by album name plus `Track.albumOwner`. Homonymous albums of different artists are separate. Songs without an album are «Álbum desconocido» / «Unknown album» of their artist. An album's year is the most common year of its songs (a tie: the earliest).
-- Artists: the songs' performers (`Track.performer`). An album artist alone (e.g. "Various Artists") is not an artist; its albums are reached through their songs' performers. Songs without an artist are «Artista desconocido» / «Unknown artist».
-- Genres: the whole genre field; songs without one are «Género desconocido» / «Unknown genre».
-- Every list is alphabetical (`TitleOrder.sortByName`, the same rules as Música), unknown entries last in "#".
-- Screens (`ui/CollectionScreens.kt`):
-  - Artistas: names only (no covers or icons), letter headers, the same alphabet index as Música.
-  - Artist page: only their albums, oldest first, without a year last, the same year alphabetically.
-  - Álbumes: a row per album shaped like `SongRow` (cover, name, artist · year · N songs), alphabetical, with the alphabet index.
-  - Album page: under a bar with only Back and «Seleccionar», a read-only identity block (`DetailHeader`, see "Playlists Plus") scrolls with the list. It shows the album's cover, title, artist, and «year · N songs».
-    - Then its songs, alphabetically by title (never by track or disc number), grouped by artist with headers when several artists perform in it; `SongRow` and its menus.
-    - Its song rows show no cover (`SongRow(showCover = false)`), since the header already shows it. Every other list keeps the covers.
-    - Opened from Álbumes: all its songs. Opened from an artist's page (also through Géneros): only that artist's songs.
-  - Géneros: names only, as Artistas. Genre page: its artists, as Artistas; an artist opens the same artist page (the whole discography).
-  - Géneros stays hidden by default (`Section.hiddenByDefault`).
-- Navigation: each section keeps a stack of `CollectionPage`s (`rememberSaveable`, inside the section's saved state), so switching sections keeps the page.
-  - Back pops one page. It is disabled while Now Playing is open, so Back closes Now Playing first.
-  - A page whose entry left the library (a rescan) goes back by itself.
-  - No navigation library; Más and the sections bar are unchanged.
-- «Todo aleatorio» / «Shuffle all»: Música's «Aleatorio» row (`ShuffleAllRow`, with its own label) first in the artist, genre and album pages only. The whole Artistas, Álbumes and Géneros lists do not have it (owner decision, 2026-12-02). It plays through `PlayerConnection.shuffleAll` (`PlayerActions.onShuffleTracks`), so the first song is random and shuffle is on, as in Música.
-  - Artist page: all the artist's songs, from all their albums (`Artist.tracks()`); the page still shows only albums.
-  - Genre page: all the genre's songs, whoever performs them (`Genre.tracks`).
-  - Album page: the songs shown (with the artist filter when opened from an artist).
-- Playback: tapping a song of an album page replaces the queue through `PlayerConnection.playTracks` (`PlayerActions.onPlayTracks`) with the songs shown, in that order, from the song tapped. Shuffle, Repeat, Play Next, Add to Queue and the persistent session keep their rules. There are no multi-track queue commands. Navigating alone never touches the queue.
-- Tests: `LibraryCollectionsTest`, `TagValuesTest` and `TitleOrderTest` (JVM); `CollectionScreensUiTest` and `CollectionPlaybackTest` (API 29, the latter with the real player); `MetadataReaderTest`, `TagFormatMatrixTest`, `NezhDatabaseMigrationTest` and `LibraryIndexTest` (API 29 and 37); `CollectionsBenchmarkTest`.
-
-### Playlists (Core)
-
-Implemented on 2026-12-03 and committed in `153b266`. The owner split the milestone into Core (this section) and Plus (see "Playlists Plus").
-
-Data (Room v4, `library/db`):
-- `playlists` (`PlaylistEntity`): `id` (UUID), `name` (never blank; duplicates allowed), `position` (`Long`, unique), `createdAt`.
-- `playlist_entries` (`PlaylistEntryEntity`): `entryId` (UUID: each appearance of a song is its own entry; duplicates allowed), `playlistId` (foreign key, `ON DELETE CASCADE`), `position` (`Long`, unique per playlist), `trackId`, `addedAt`, and snapshots written when added and never updated: `titleSnapshot` (`Track.title`), `artistSnapshot` (`Track.performer`), `albumSnapshot`, `albumOwnerSnapshot` (`Track.albumOwner`, already resolved: `albumArtist ?: artist`).
-- No foreign key to `tracks`, on purpose: an entry survives its song leaving the library (file gone, folder removed, permission lost, folder unavailable) and works again when the same `trackId` comes back. No fuzzy matching.
-
-`PlaylistStore` (`library/playlist`, created in `NezhApplication`):
-- The only writer. Every operation takes a `Mutex`, runs on `Dispatchers.IO` with the blocking DAO (the project's DAO convention) inside one `runInTransaction`, so it is applied whole or not at all. A failure is logged and returns `PlaylistResult.Failed` with nothing changed.
-- Operations name rows by id; an id that no longer exists (or belongs to another playlist) changes nothing (`Stale`); a move to where it already is changes nothing (`Unchanged`).
-- `MainActivity` launches edits in `NezhApplication.appScope`: leaving a screen or the Activity does not cancel them; the process dying does (the transaction is then simply not applied).
-- `create` returns the id after the row is written (the screen then opens the playlist). `createWithTracks` («Nueva playlist» from «Agregar a playlist») creates and adds in one transaction; the screen stays where it was.
-
-Positions (`PlaylistPositions`, the same rules for playlists and for the entries of one playlist):
-- `STEP` = 1024; every stored position is within `MIN_POS` = −2^61 … `MAX_POS` = 2^61, which keeps every calculation free of overflow (`next − prev` ≤ 2^62; room is checked by division or against `MIN_POS + STEP` / `MAX_POS − STEP`, never by adding first). Read order: `position`, then `entryId` / `id`.
-- Appending N: after the last, `STEP` apart. Moving M after A (null: to the start): the neighbours are found without M; the midpoint `prev + (next − prev) / 2` (or one `STEP` before the first / after the last). Only M is written. Deleting renumbers nothing.
-- No room (at the start, between neighbours, at the end, or for a batch): the set is compacted in the same transaction, in two phases so the unique index never sees two rows on one position: first to `Long.MIN_VALUE + i` (below every valid position), then to `i · STEP`, with one compiled `UPDATE` statement. Then the operation is computed again (there is always room after a compaction). A stored position out of bounds (corrupt data) fails the transaction.
-- Measured (`PlaylistBenchmarkTest`, emulators, median of 5): read 10,000 entries ~80–120 ms; add 1,000 ~130–220 ms; remove 1,000 ~50 ms; a move ~10 ms. Compacting 10,000 entries ~1.1–2.0 s, above the original 500 ms target: accepted provisionally by the owner (2026-12-03); do not replace it with windowed compaction without approval. During a compaction the main thread stays free (longest stall 19–61 ms), reads are not blocked (WAL), and other Room writes (library scan, playback session saves, on background threads) wait until it ends.
-
-Playback (`playback/PlaylistPlayback.kt`, `playableQueue`):
-- The playlist's available songs (in `LibraryState.tracksById`), in their saved order, duplicates included, go to the existing `PlayerConnection.playTracks` (from the entry tapped, or the first) or `shuffleAll` («Todo aleatorio»). No new queue, no `PlaybackService` change; each song is a new queue entry. The queue is a copy: editing the playlist later never changes it.
-- Unavailable entries are left out and counted in one notice; with none available nothing plays and a notice says so. Tapping an unavailable entry, or using «Reproducir a continuación» / «Agregar a la cola» on it, only shows a notice.
-
-Screens (`ui/PlaylistScreens.kt`, `ui/SongSelection.kt`):
-- Playlists section: «Nueva playlist» (asks only for a name, creates an empty playlist and opens it), the list in its manual order (long press and drag, or «Subir»/«Bajar»), each row (`CoverRow`, extracted from Álbumes' row, whose look is unchanged) with the playlist's thumbnail (its own cover, else the neutral one: see "Playlists Plus"), name and song count, and the menu Reproducir, Todo aleatorio, Renombrar (keeps the position), Eliminar (with confirmation; never deletes audio files).
-- A playlist's page: the identity header (see "Playlists Plus"), then its entries in order; unavailable ones dimmed with «No disponible» and their snapshots. Song menu: Reproducir, Reproducir a continuación, Agregar a la cola, Eliminar de la playlist, Agregar a playlist. Long press and drag (or «Subir»/«Bajar») reorders.
-- A drag shows the new order at once; if the store rejects the move (failed, stale, unchanged) the list goes back to the saved order (Room emits nothing then).
-- «Agregar a playlist» in the song menu of Música, Buscar, the album page and a playlist's page: a dialog with the playlists in their order and «Nueva playlist». One notice per operation.
-- Selection mode, entered with «Seleccionar» (never by long press, which drags in a playlist): Música, Buscar, the album page and a playlist's page (Artistas and Géneros list no songs). Tapping toggles; nothing plays, no menu, no drag. Track ids outside playlists, entry ids inside. Added in the list's order, not the tap order. Back leaves the mode first; changing Buscar's query clears it. Actions: «Agregar a playlist»; in a playlist also «Eliminar».
-- The Room flows are collected only while a screen showing playlists (or the dialog) is composed.
-
-Tests: `PlaylistPositionsTest`, `PlayableQueueTest` (JVM); `PlaylistStoreTest`, `PlaylistBenchmarkTest`, `NezhDatabaseMigrationTest` (API 23, 29, 37); `PlaylistScreensUiTest`, `PlaylistPlaybackTest` (real player) (API 23 and 29). Not yet tested on the Moto.
-
-### Playlists Plus
-
-The milestones P1–P5 were implemented on 2026-12-04, each reviewed by the owner.
-- P6, iTunes XML import, is not implemented and needs its own authorization.
-- The 2×2 album mosaic was dropped for good (owner decision). Do not propose it again.
-
-Shared detail header (P1, `ui/DetailHeader.kt`):
-- The album and playlist pages have a fixed bar with only Back and their actions (`PageHeader(title = null)`).
-- The first list item is the identity block (`DetailHeader`), so it scrolls with the songs.
-  - At the left, a square cover: 35 % of the width, 112–160 dp (`detailCoverSide`).
-  - At its right:
-    - the title, bold, 20 sp, up to 2 lines;
-    - the secondary text, `bodyMedium`, up to 3 lines;
-    - the metadata, 13 sp, secondary color, up to 2 lines.
-  - A missing text takes no room.
-- In a playlist the header item has a String key, so it is never draggable; the entries keep their Int keys.
-- Artistas and Géneros keep their old `PageHeader` with the title.
-
-Name and description (P3):
-- In a playlist's header, tapping the title opens the existing `NameDialog` and saves through `PlaylistStore.rename`. There is no second rename path.
-- Tapping the description opens `DescriptionDialog`.
-  - With no description, the subtle hint «Agregar descripción» opens the same dialog.
-  - The dialog has a multiline field, a «N / 300» counter, and Cancel and Save.
-  - Typing stops at `MAX_DESCRIPTION_LENGTH` = 300 UTF-16 units. `limitDescription` never splits a surrogate pair.
-- `PlaylistStore.setDescription`:
-  - stores `playlistDescription(raw)`: trimmed at both ends, inner line breaks kept, blank stored as `null`;
-  - returns `PlaylistResult.TooLong` over the limit, with nothing changed.
-- `PlaylistSummary` (the list's query) carries `description` and `coverFile`, so Room's flow updates the page and the list at once.
-- No pencil and no extra controls: the texts themselves are tappable.
-  - TalkBack labels: «Renombrar», «Editar descripción».
-  - While selecting songs, nothing in the header is tappable, and the hint is hidden.
-- Tap areas (`IdentityTexts`, a small custom `Layout` in `DetailHeader`):
-  - The editable title's area is at least 48 dp tall, and so is the part of the description's area that is the description's own.
-  - The texts never move from where a Column puts them.
-  - The title's area takes in the header's top padding and, when needed, the top strip of the description's line. The title is placed last, on top, so that strip is the title's.
-  - The description's area grows down over the metadata, which is not tappable.
-  - Read only (albums), it lays out exactly as a Column.
-  - Measured: a one-line title is 24 dp tall.
-
-Custom covers (P4 processing and storage, P5 on screen):
-- Picker (`ui/CoverPicker.kt`, `rememberCoverPicker`): `ActivityResultContracts.PickVisualMedia` with `ImageOnly`. No storage permission.
-  - API 23 and 29 open DocumentsUI; there, Back first goes up a folder.
-  - API 37 opens the system photo picker (`com.google.android.photopicker`), which asks to confirm with «Done» even for one image.
-  - The image is read right away, under the picker's temporary grant, and copied into the app, so no persistable permission is needed.
-- Processing (`PlaylistCoverProcessor`, `library/playlist/PlaylistCovers.kt`):
-  - It reads at most `MAX_COVER_SOURCE_BYTES` (5 MB) and stops right after the limit (`TooLarge`). An unreadable or undecodable source is `Unusable`.
-  - It decodes subsampled (`coverSampleSize`: the largest power of two that keeps the shorter side ≥ 512 px).
-  - It reads the EXIF orientation from memory with AndroidX `ExifInterface` on every API. All 8 orientations are applied, and a damaged EXIF block means "as stored".
-  - It crops the centered square, scales it down to at most 512 × 512 (never up), puts transparency on white, and encodes JPEG quality 85.
-  - The file name is `coverFileName`: the SHA-256 of the JPEG bytes plus `.jpg`.
-  - It touches neither Room nor disk.
-- Storage: `filesDir/playlist-covers/`, a second `ArtworkStore` (atomic writes, its own `tmp/`), apart from `filesDir/artwork` and its cleanup.
-- `PlaylistStore` owns the files and `coverFile`, under the same mutex as every other playlist operation:
-  - `setCover(id, cover | null)`:
-    1. The new file is written first, or reused when its name already exists (never rewritten).
-    2. One transaction then points `coverFile` at it. Until then, and on any failure, the previous cover stays.
-    3. After a commit, the previous file is deleted if no playlist uses it (`coverUses`). If Room did not take the new file (failed or stale), it is deleted when unused.
-    - The file deletion comes right after the commit, so Room may already show the change before the file is gone. Tests must wait for the file, not only for Room.
-  - `delete(id)` also deletes its cover file when unused.
-  - `sweepCovers()` runs once per process when the store is created (`NezhApplication`). It removes temporaries and files no playlist uses, such as those left by a process that died between writing and Room.
-- On screen:
-  - `PlaylistThumbnail` shows `coverFile` through `ArtworkImage`, with the same loading and cache as album covers. Names are content hashes, so a new cover is never a stale cached one.
-  - With no `coverFile`, or when the file is gone or does not decode (`ArtworkImage(fallback = …)`), the neutral square with the playlist icon is shown.
-  - The same thumbnail is used in the list, the header and the «Agregar a playlist» dialog.
-- Tapping the header's cover:
-  - With none, it opens the picker at once.
-  - With one, a menu offers «Cambiar portada» and «Quitar portada». Removing asks no confirmation.
-  - Not tappable while selecting.
-  - TalkBack: «Portada de la playlist», action «Cambiar portada».
-  - Errors keep the previous cover and show a notice: «La imagen supera los 5 MB», «No se pudo usar esa imagen», or the store's failure notice.
-
-Tests:
-- JVM: `DetailHeaderTest`, `PlaylistDescriptionTest`, `PlaylistCoverRulesTest`.
-- `NezhDatabaseMigrationTest`, `PlaylistStoreTest`, `PlaylistCoverProcessorTest`, `PlaylistCoverStoreTest`: API 23, 29 and 37.
-  - `PlaylistCoverStoreTest` makes Room refuse a change with a SQLite trigger.
-  - `PlaylistCoverProcessorTest` checks orientation with an asymmetric four-quadrant fixture.
-- `DetailHeaderUiTest`, `PlaylistScreensUiTest`, `CoverPickerTest`, `PlaylistCoverUiTest`: API 23 and 29.
-  - `PlaylistCoverUiTest` checks covers by their pixels (`captureToImage`), which needs API 26. On API 23 it checks only Room and the files.
-  - The picker is stood in for with a fake `ActivityResultRegistry`.
-- `PlaylistCoverBenchmarkTest` logs times under the logcat tag `NezhCoverBench`.
-- The real system picker was driven by hand through adb (`uiautomator dump`, `input`, `screencap`) on API 23, 29 and 37, covering:
-  - pick, cancel, a non-image `.jpg`, a 6 MB file, replace and remove;
-  - in the header and the list.
-- Not yet tested on the Moto.
-
-### Current development priorities
-
-The product owner determines the order of work. The known roadmap includes:
-
-1. Playback reliability and format compatibility.
-2. Library-wide shuffle and advanced in-session queue management (implemented; see above).
-3. Playback screen visual improvements (the segmented seek bar and the cover gestures are implemented; see above).
-4. Persistent playback session (implemented; see "Playback session persistence" in Section 7). Media3 playback resumption for system and Bluetooth controls (`onPlaybackResumption`, a media button receiver) is not part of it and is not implemented.
-5. Library search (implemented; see "Library search (Buscar)").
-6. Artist, album and genre browsing (implemented; see "Artistas, Álbumes and Géneros").
-7. Playlist improvements and iTunes XML synchronization. Playlists Core and Plus P1–P5 are implemented: see "Playlists (Core)" and "Playlists Plus". iTunes XML (P6) is not.
-8. GitHub Releases-based application updates.
-9. Automatic Spanish/English localization (implemented; see "Language and localization").
-10. GitHub-based CI/CD.
-
-Other planned capabilities include sleep timer, favorites, listening history, and additional playback controls.
-
-Do not start roadmap items unless explicitly assigned.
+- Jetpack Compose for UI. Storage through the Storage Access Framework (SAF). Never scan the entire device storage without product approval; do not assume filesystem paths are accessible.
+- Playback behavior is independent of screen lifecycle; do not change playback as a side effect of UI changes. Preserve media controls and Bluetooth integration.
 
 ### Language and localization
 
-Nezh is localized in English and Spanish (roadmap item 9). The language follows the Android system language through Android's own resource selection. There is no in-app language selector or setting, and none may be added without approval.
+- English is the default (`app/src/main/res/values/strings.xml`); Spanish in `values-es/strings.xml` for every Spanish region. The language follows the system; there is no in-app selector, and none may be added without approval. With any other system language everything is English (`localeFilters`).
+- Every user-visible string goes into both files with the same name and format arguments; `StringResourcesTest` (JVM) enforces it. Spanish plurals need `one`, `many` and `other`; English `one` and `other`. `app_name` is `translatable="false"`.
+- Never hardcode user-visible text in Kotlin/Compose, including content descriptions. Non-UI code receives text from resources (`StringLookup` in `playback/TechnicalInfo.kt`). Use format arguments and plurals, not concatenation.
+- Not translated on purpose: license texts and notices, codec/container/unit names, technical error codes, user content and music metadata.
+- Instrumented tests find text through resources (`uiText(R.string.…)`), never literals; `LocalizationTest` checks language selection. Code, comments, identifiers, logs and technical docs are in English.
 
-- `app/src/main/res/values/strings.xml`: English, the default. It is the fallback for every language without a translation.
-- `app/src/main/res/values-es/strings.xml`: Spanish, for every Spanish region (es, es-MX, es-ES...).
-- `app/build.gradle.kts` sets `androidResources.localeFilters` to `en` and `es`, so the APK packages only these languages, also from the libraries (Media3's notification, Compose's built-in accessibility texts). With any other system language, every text is in English. Keep this list in step with the languages Nezh supports.
-- Every new user-visible string goes into both files, with the same name and the same format arguments. `StringResourcesTest` (JVM) enforces this.
-  - Spanish plurals need the quantities `one`, `many` and `other` (CLDR); English plurals need `one` and `other`.
-  - `app_name` is `translatable="false"` and exists only in the default file.
-- Do not hardcode user-visible text in Kotlin or Compose, including content descriptions and accessibility labels. Text built in non-UI code receives it from resources; see `StringLookup` in `TechnicalInfo.kt`.
-- Use format arguments and plurals instead of concatenating sentence fragments. Numbers formatted through resources follow the region's convention: es-MX uses a decimal point, es-ES a comma.
-- Not translated, on purpose:
-  - license texts, their document titles and copyright notices;
-  - codec, container and unit names;
-  - technical error codes;
-  - user content and music metadata.
-- Instrumented tests find UI text through its resource (`uiText(R.string.…)` in androidTest), never through a literal in one language, so they pass in any device language. `LocalizationTest` checks which language Android picks for each system language. The emulators normally run en-US.
-- Code, comments, identifiers, logs, and technical documentation are written in English.
+## 7. Library and playback
 
-### iTunes compatibility
+### Library
 
-iTunes library synchronization is a project goal.
+The library is built from user-selected folders (SAF tree permissions). Respect the existing behavior for folder persistence, background scanning and indexing, metadata extraction, artwork, `.nomedia` exclusion, inaccessible folders, and track identity (`TrackIdentity`: SAF authority plus document id; the same file reached through nested folders is one track; content hashes are not used). There is no duplicate detection by content or metadata; duplicates in the queue are allowed by design.
 
-The intended direction is to use iTunes XML as a source of library metadata and playlists.
+- **SAF permissions are the only authority** for reading a folder. Room rows describe what Nezh knows; they never grant access. Folders that lose their permission are marked, never removed automatically. `FolderStore` (SharedPreferences) holds the pre-Room folder list only for the one-time migration.
+- **Scanning:** `MusicLibrary` scans folders one at a time on every app start (changed files only), with a full reconciliation every 7 days (`FULL_RECONCILE_INTERVAL_MS`). The folders being scanned are its in-memory state; `LibraryState.isScanning` is derived from it.
+- **Artwork:** private persistent `filesDir/artwork` (not `cacheDir`), deduplicated by image hash, budget `ArtworkCacheManager.DEFAULT_BUDGET_BYTES` (100 MB). Evicted covers are regenerated when needed.
 
-The design should support:
+#### Metadata
 
-- Initial library and playlist import when appropriate.
-- Comparing existing data with the imported library.
-- Adding new songs and playlists without unnecessarily duplicating existing data.
-- Preserving useful metadata such as ratings and play counts where feasible.
-- Compatibility with macOS and Windows library exports.
+- `PlatformMetadataReader` (`MediaMetadataRetriever`) reads title, artist, albumArtist, album, genre, year, trackNumber, discNumber, duration, format and the embedded cover; stored in `tracks` and carried by `Track`.
+- `artist` and `albumArtist` are stored as tagged and never mixed. `Track.performer` (artist, else album artist) is what the UI shows and groups by artist; `Track.albumOwner` (album artist, else artist) owns the album. `genre` is the whole field, never split.
+- `tagNumber`/`tagYear` (`TagValues.kt`) parse "3/12" and "2001-05-04"; totals are not kept. `METADATA_KEY_NUM_TRACKS` is the number of streams, never the album's tracks.
+- For MP3, Nezh's own `Id3Tag` reader supplies TPE2, TCON, TYER/TDRC, TRCK and TPOS when the platform's value is missing or wrong (the platform does not read ID3v2.4 TDRC).
+- Measured per format (`TagFormatMatrixTest`, fixtures from `tools/fixtures/make_tag_fixtures.py`, API 29 and 37):
+  - MP3 ID3v2.3/2.4, FLAC and M4A: artist, album artist, album, genre, track and disc numbers are read. Year: MP3 v2.3 and M4A via YEAR, FLAC via DATE, MP3 v2.4 only via `Id3Tag`.
+  - M4A reports the file's creation time as DATE (`19040101T000000.000Z` when unset); `tagYear` rejects it.
+  - FLAC with two GENRE comments: Android returns one (measured: the last).
+  - ID3v1-style numeric genre "(17)": API 29 returns it as stored, API 37 as "Rock"; a Unicode TCON read by `Id3Tag` wins on both.
+  - WAV (RIFF INFO): no tags at all. Ogg Vorbis/Opus: not measured (no encoder for fixtures).
+- **Lyrics:** only lyrics embedded in the file (`EmbeddedLyrics`: ID3 USLT, FLAC LYRICS/UNSYNCEDLYRICS, MP4 ©lyr), read on demand, returned as stored. There are no synchronized lyrics, no network lookup and no sidecar files.
 
-Metadata synchronization and transferring audio files are separate concerns.
+### Room database
 
-Nezh must remain fully usable without iTunes.
+`NezhDatabase`, file `nezh-library.db`, **schema version 6**, `exportSchema = true`.
 
-Do not implement this integration unless explicitly assigned.
+| Version | Change | Migration |
+|---|---|---|
+| 1 | `folders`, `tracks`, `folder_tracks`, `artwork` | — |
+| 2 | `playback_session`, `playback_queue_entries` | `MIGRATION_1_2` |
+| 3 | `tracks`: nullable `albumArtist`, `genre`, `year`, `trackNumber`, `discNumber`; READ tracks marked PENDING so the next scan reads them once (they keep their metadata meanwhile) | `MIGRATION_2_3` |
+| 4 | `playlists`, `playlist_entries` | `MIGRATION_3_4` |
+| 5 | `playlists`: nullable `description`, `coverFile` (two `ALTER TABLE`) | `MIGRATION_4_5` |
+| 6 | `playlist_entries`: `trackId` nullable and new `sourceFileName`; the table is rebuilt (SQLite cannot drop NOT NULL), every row copied | `MIGRATION_5_6` |
+
+- `NezhDatabaseMigrationTest` checks each migration on a real file of the previous version (built from the exported schema's SQL, no `room-testing`), on API 23, 29 and 37.
+- Every schema change requires prior approval and must: increment the version, provide an explicit data-preserving `Migration`, commit the exported schema JSON, and add a migration test. Never use `fallbackToDestructiveMigration`. Never edit exported schema files by hand.
+- DAO convention: blocking DAO methods called on `Dispatchers.IO`.
+
+### Playback
+
+Reliable playback is the highest technical priority. Preserve background playback, media session behavior, notification controls, audio focus, error handling, supported formats and the decoder fallback, queue identity and current playback state. Do not introduce a second playback engine or a parallel queue. Do not modify the ALAC decoder or renderer integration without a concrete reason and explicit approval.
+
+### Queue management
+
+Queue management is central. Preserve its architecture:
+
+- Every queue entry has a unique id (UUID, `QueueItem.entryId`) assigned by `PlaybackService`. Duplicates of a track are separate entries.
+- Queue edits go through a serialized channel of custom session commands, by entry id: `SET_SHUFFLE`, `MOVE_ENTRY`, `PLAY_NEXT`, `ADD_TO_QUEUE`, `REMOVE_ENTRY`, `CLEAR_UPCOMING`, `PLAY_ENTRY`, `RELOCATE_ENTRIES`. Trusted controllers do not get the standard shuffle command; standard moves are refused by the session's `ForwardingPlayer`. Replacing the queue, transport controls and repeat stay standard Media3 commands.
+- Shuffle is `NezhShuffleOrder` (with state), never a plain random sort. With shuffle on, manual moves change only the shuffle order, never the base playlist; turning shuffle off restores the base order from the current song; turning it on makes a new order.
+- **Reordering:** `QueueTab` offers drag and the accessibility actions «Subir»/«Bajar» in both modes; the list always shows the play order. `PlayerConnection.moveInQueue` takes positions in the order shown (`QueueSnapshot.shownOrder()`, pending optimistic moves included), translates them with `dropAfter` (`QueueMoves.kt`) and sends `expectShuffle`. The current song cannot be moved. While a shuffle change is on its way (`PlaybackUiState.shuffleChanging`) no reordering is offered. Moves show optimistically (correlated by `opSeq`); a refused move shows one snackbar.
+- **Play next block:** `PLAY_NEXT` inserts after the upcoming block member that is latest in the play order, else right after the current entry (in the queue and the shuffle order, via a one-time `NezhShuffleOrder.NextInsertion`). A member leaves the block when moved, removed, played or skipped past (`PlayNextBlockKeeper`, which empties the block and returns when the timeline is empty: regression fix C1). The block empties when shuffle changes, on `CLEAR_UPCOMING`, on queue replacement, when a song starts in an empty queue, and when the queue becomes empty.
+- `ADD_TO_QUEUE` appends at the end (and the end of the play order). With an empty or finished queue, both insertions start playing the song.
+- Next buttons use `PlaybackUiState.canSkipToNext` (Media3's `COMMAND_SEEK_TO_NEXT`); Repeat All wraps around.
+- The library-wide «Aleatorio» replaces the queue with every track, shuffle on, starting at a random track (`PlayerConnection.shuffleAll`).
+
+### Playback session persistence
+
+The last session (queue and order with entry ids, current entry and position, shuffle with its exact order, repeat, the play-next block) survives process death and phone restarts. It is always restored **paused**.
+
+- Storage (Room v2+): `playback_session` (single row `id = 0`; no row = never saved; a row without entries = the user emptied the queue) and `playback_queue_entries` (`queueIndex`, unique `entryId`, `trackId`, `documentUri` as the locator, `shufflePosition` when shuffling; no foreign key to `tracks`). Code: `PlaybackSessionStore` and the pure model in `PlaybackSession.kt`.
+- Ownership: `PlaybackService` (`SessionKeeper`, on `NezhPlayback`) is the only writer and restorer. ExoPlayer is the authority of the live state, `NezhShuffleOrder` of the order.
+- Restore: read in the background when the service is created and applied on the player thread directly on ExoPlayer, never through `MediaController`. Order: shuffle and repeat on the empty queue; `setMediaItems` with saved ids, current entry and position; `setShuffleOrder(NezhShuffleOrder.ofPlayOrder(...))`; the play-next block; `playWhenReady = false`; `prepare()`. Items come from the index when known, else from the saved `documentUri`. Any user change to the queue before the restore is applied cancels it. Nothing is saved until the restore is applied or given up.
+- Saving: queue, current entry, shuffle or repeat changes save the whole session (`Player.Listener.onEvents` plus an explicit save after each queue command); play/pause, seek, stop and end save the position, plus every 10 s while playing. `onDestroy` is not a save point. One writer thread; saves merge into the latest; one transaction each. The player thread never waits for Room.
+- No boot receiver, media button receiver or `onPlaybackResumption`: the session is restored only when Nezh or another controller starts the service.
+
+#### Library pruning
+
+`MainActivity.keepQueueWithinLibrary` (`QueueFilter`) handles only entries of folders the user removed. An entry whose track is still in another configured folder is relocated to it (`TrackDao.locations`, `preferredLocations`), even without permission at that moment; the rest leave the queue. Relocation happens before the removal (`MusicLibrary.removeFolder(key, beforeRemoval)` → `PlaybackSessionStore.relocate`, then the live service via `RELOCATE_ENTRIES`), keeping entry id, queue place, shuffle place and play-next membership. If it does not start within 2.5 s it is cancelled; once started it is awaited up to 10 s; if it does not finish, the folder is not removed and the "folder list could not be saved" notice is shown. Entries of folders that lost permission, are unavailable or still scanning stay in the queue and report the existing error when played (owner decision, 2026-12-02).
+
+## 8. Features and UI
+
+### Main navigation
+
+- Bottom bar (`SectionBar`, `ui/MainNavigation.kt`) with seven sections; default order Música, Artistas, Álbumes, Géneros, Playlists, Buscar, Más. Géneros is hidden by default (`Section.hiddenByDefault`). The six normal sections can be hidden (all six at once included); Más can never be hidden but can be reordered.
+- `SectionLayout` (`ui/Sections.kt`) can only be built valid. A section missing from a stored order is added after the others with its default visibility.
+- `SectionStore` (SharedPreferences `sections`): order, hidden sections and last visited section, read once on a background thread (the screen waits for it). Never change `Section.key` values: that would lose every user's configuration. Damaged values are repaired.
+- Start: the last section visited if still in the bar; else Música; else Más.
+- Más lists the hidden sections (only when there are some), Editar secciones (switches, drag or «Subir»/«Bajar»), Carpetas de música (SAF folder management) and the license notice. Pages opened from Más keep Más selected; Back returns to Más.
+- Labels are never cut: they shrink to 10 sp; if they still do not fit, or an item would be under 48 dp, the bar scrolls sideways.
+- `PlayerScreen` holds the saveable `Destination`; each section keeps its own state through a `SaveableStateHolder`. Changing section never touches playback.
+- Icons are Material Design icons (Apache 2.0), each file naming its icon.
+
+### Responsive layout (portrait and landscape)
+
+Decisions use the space actually available (`BoxWithConstraints`), never the device orientation alone. No `WindowSizeClass` or adaptive library.
+
+- **Navigation rail:** `useNavigationRail(width, height)` = wider than tall **and** at least 360 dp of content beside the 80 dp rail. Then `SectionRail` (Material `NavigationRail`, same sections, order, icons, labels and colors as the bar; it scrolls vertically when short) sits at the left, and the title bar, content, scan ribbon and mini player form the column at its right. Otherwise the bottom bar. A narrow split-screen window keeps the bar.
+- **Now Playing:** `coverBesideDetails(width, height)` puts the cover beside the details when the area is wider than tall and at least 320 dp remain for the details; the cover takes the full height but at most half the width; details are capped at 480 dp and scroll in short windows. Otherwise the portrait arrangement (unchanged). The lyrics open/closed state lives above both arrangements so it survives a rotation.
+- **Alphabet index:** shown only when its 27 letters can be at least 10 dp tall (`alphabetIndexFits`: 360 dp of letters); otherwise it is not composed at all (no touch area, no back-gesture exclusion) and the list scrolls normally. Rows keep their 24 dp end margin either way (all list rows have it).
+- **Buscar:** below 360 dp of height (`FixedSearchHeaderMinHeight`) the field, checkbox and count scroll with the results; the selection bar stays fixed. Taller areas keep the field fixed.
+- **Scan ribbon:** `ScanRibbon` («Escaneando biblioteca…», string `library_scanning`) appears in every section, right above the mini player, while `LibraryState.isScanning`. Accent background with white text: `primary` when white text reaches 4.5:1 contrast, else `primaryContainer` (dark themes). It is not interactive, takes its own row, is a polite live region, and stays 500 ms after a scan ends so it does not blink between folders. It replaced Música's progress bar and scanning message. Now Playing covers it.
+- The queue sheet keeps Material's 640 dp maximum width, centered, in landscape (owner decision).
+
+### Library lists
+
+- **Música:** «Aleatorio» row, then songs alphabetically (`TitleOrder`) under sticky letter headers, the alphabet index, and per-song menus («Reproducir a continuación», «Agregar a la cola», «Agregar a playlist»). Tapping a song plays the library from it.
+- **Buscar** (`ui/LibrarySearch.kt`, `ui/SearchScreen.kt`): in memory over `LibraryState.tracks`, no Room queries. Fields: title, performer, album, file name without extension. Case and Latin accents ignored (`searchKey`; `isLatin` replaces `Character.UnicodeScript`, API 24); every word must match some field. The index is built once per library version and each query runs after 200 ms, off the main thread. Library versions are compared by content (`==`), never identity: an identity check left Buscar blank after the startup scan (fixed 2026-12-07). Results are grouped by artist (`searchGroups`), unknown artist last. Tapping plays every match from that song when «Reproducir coincidencias» is checked (default on; `SearchSettingsStore`, SharedPreferences `search`, key `play_matches`), else that song alone. Opening Now Playing clears focus so the search keyboard cannot come back over it.
+- **Artistas, Álbumes, Géneros** (`ui/LibraryCollections.kt`, `ui/CollectionScreens.kt`): derived in memory from `LibraryState.tracks` once per library version (`CollectionsCache`, shared by the three), compared with a secondary-strength collator. Albums are identified by name plus `albumOwner`; artists are performers (an album artist alone is not an artist); genres are the whole field; unknown entries last. Artist page: albums oldest first; album page (`DetailHeader` identity block, songs alphabetically grouped by artist, no per-row covers); genre page: its artists. «Shuffle all» (`collection_shuffle_all`) only on artist, genre and album pages (owner decision). Each section keeps a saveable stack of `CollectionPage`s; Back pops one page (disabled while Now Playing is open); a page whose entry left the library goes back by itself. Measured `CollectionsBenchmarkTest` (API 29): 1,000 tracks 38 ms, 10,000 196 ms, 50,000 ≈ 960 ms.
+- **Selection mode** («Seleccionar», never long press) in Música, Buscar, album pages and playlist pages: tapping toggles; the action bar offers «Agregar a playlist» (and «Eliminar» in a playlist). Added in list order. Back leaves the mode first; changing Buscar's query clears it.
+
+### Playlists
+
+- **Data:** `playlists` (UUID `id`, non-blank `name`, unique `Long` `position`, `createdAt`, `description`, `coverFile`) and `playlist_entries` (UUID `entryId` per appearance, `playlistId` with `ON DELETE CASCADE`, `position` unique per playlist, nullable `trackId`, `addedAt`, snapshots `titleSnapshot`/`artistSnapshot`/`albumSnapshot`/`albumOwnerSnapshot` written when added, `sourceFileName` for imported entries). No foreign key to `tracks`: an entry survives its song leaving the library and works again when the same `trackId` returns. No fuzzy matching.
+- **`PlaylistStore`** (`library/playlist/`) is the only writer: a `Mutex`, `Dispatchers.IO`, one `runInTransaction` per operation; failures return `PlaylistResult.Failed` with nothing changed; stale ids return `Stale`; no-op moves `Unchanged`. `MainActivity` launches edits in `appScope`.
+- **Positions** (`PlaylistPositions`): `STEP` 1024 within ±2^61; appends after the last; a move writes one row at the midpoint; no room → two-phase compaction in the same transaction. Compacting 10,000 entries takes ~1.1–2.0 s (accepted by the owner; do not replace with windowed compaction without approval).
+- **Playback** (`playback/PlaylistPlayback.kt`, `playableQueue`): the available entries, in order, duplicates included, go to `playTracks` or `shuffleAll`; unavailable entries are skipped with one notice. The queue is a copy.
+- **Screens** (`ui/PlaylistScreens.kt`): the list in manual order (drag or «Subir»/«Bajar»), «Nueva playlist» (empty playlist via `NameDialog`, or import from a file), per-playlist menu (play, shuffle, rename, delete with confirmation). A playlist page: `DetailHeader` (35 % width cover, 112–160 dp; tappable title → rename; description → `DescriptionDialog`, max 300 UTF-16 units, `limitDescription` never splits surrogates; «Agregar descripción» hint), then entries (unavailable ones dimmed). «Agregar a playlist» from song menus and selection.
+- **Custom covers:** `PickVisualMedia` (no storage permission); `PlaylistCoverProcessor` reads ≤ 5 MB, decodes subsampled, applies EXIF orientation (AndroidX `ExifInterface`), crops a centered square ≤ 512 px, JPEG 85, named by its SHA-256. Stored in `filesDir/playlist-covers/` (own `ArtworkStore`); `PlaylistStore.setCover` writes the file first, then Room, then deletes unused files; `sweepCovers()` once per process. The 2×2 album mosaic was dropped for good (owner decision).
+
+### Playlist import
+
+Importing a file creates a new, independent playlist (`library/playlist/imports/`, `ui/PlaylistImport.kt`). Entry point: Playlists › «Nueva playlist» › import. «Agregar a playlist» › «Nueva playlist» only asks for a name.
+
+- **Formats** (`parsePlaylistFile`, by extension): `.m3u` (encoding detected), `.m3u8` (UTF-8), iTunes text export `.txt`/`.tsv` (UTF-8/UTF-16, CR line endings, HFS or Windows paths; rows must have the header's field count; POSIX paths in TSV are not handled), iTunes XML `.xml`/`.plist` (`android.util.Xml`; DOCTYPE internal subsets and undeclared entities rejected). Limits: 10 MB (`MAX_IMPORT_BYTES`) and 20,000 entries (`MAX_IMPORT_ENTRIES`).
+- **Matching** against the accessible library only (`LibraryState`):
+  1. Exact file name with extension (NFC, case-sensitive; `LibraryFileIndex`). Ties: folders by position, then depth-first with files before subfolders.
+  2. TXT/TSV/XML only: tags must agree (a conflict blocks the entry); when the name was not found, exactly one song with equal title+artist+album (`TrackTags.kt`, using the tag title, never the file-name title).
+  3. M3U/M3U8 only, when the name misses: the iTunes `#EXTINF` form "Title - Artist" (exactly one " - ") against tag title and artist, exactly one candidate (`TitleArtistIndex`).
+  4. M3U, when strict title+artist finds none: composite artist credits ("A / B", "A; B", first component) become **suggestions** the user confirms per entry in the preview (`CompositeCreditIndex`; `ImportStep.Preview.chosen`). Never imported automatically.
+- Only matched (or confirmed) songs are stored, in the file's order; repeats are separate entries; each keeps its `sourceFileName`. Entries not found appear only in the report.
+- **Flow:** `PlaylistImporter` (app-scoped, in `NezhApplication`) keeps the step, the pending open and the pending report separately, so a recreation keeps the preview and its selections. The preview (one `LazyColumn`, sticky header «Posibles coincidencias por confirmar · X de N seleccionadas») lets the user edit the name. Import is blocked while the library loads or scans. After creation the playlist opens, and a report can be saved with `CreateDocument("text/plain")`, written with mode `"wt"` (plain `"w"` left stale bytes on API 29/37). The report is bilingual (English then Spanish, `ReportLanguages`), with CR/LF/tab escaped, and lists not-found entries with similar-name suggestions (`SimilarFileNames`, never treated as matches).
+- Validated with the owner's real iTunes exports (TXT, XML, M3U/M3U8) on the Moto on 2026-12-08.
+
+### Now Playing
+
+- `NowPlayingScreen` (`ui/NowPlaying.kt`) opens over the current section (`AnimatedVisibility`); the section stays composed under it and is hidden from accessibility. Opening it clears focus. Back closes it.
+- Cover (`CoverWithLyrics`), title/artist/album right-aligned, segmented seek bar (`ui/SegmentedSeekBar.kt`, "Retro Accent": 4 dp segments, 2 dp gaps, 14 dp tall, 48 dp touch area; seeks once on release; a cancelled gesture does not seek), transport with shuffle and repeat, and a technical-information sheet (scrollable; `TechnicalInfo`).
+- **Cover gestures** (`ui/PlaybackGestures.kt`, `coverGestures`, one recognizer, zones by touch-down third): center tap shows/hides lyrics; hold left/right third rewinds/fast-forwards (`TrackScan`: 4× doubling each second up to 32×, one seek every 200 ms within the same entry via `seekWithinEntry`, stopping 1 s before the end; never touches play/pause); horizontal swipe from anywhere changes track. **Swipe left = next, swipe right = previous** (confirmed twice by the owner; ask before changing). A swipe needs ≥ 64 dp, ≥ 400 dp/s and horizontal ≥ 2× vertical; it uses `seekToNextMediaItem`/`seekToPreviousMediaItem`, gated by `canSkipToNext`/`canSkipToPreviousTrack`. Accessibility actions «Retroceder»/«Avanzar» step 10 s. The gesture loop reads current state through `rememberUpdatedState`.
+- **Lyrics overlay:** white text, horizontally centered line by line, vertically scrollable, over a darkened cover.
+- **Queue:** a bottom sheet (`QueueTab`, peek strip «Cola · N» with shuffle/repeat state).
+- **Mini player** (`MiniPlayerBar`): title, artist · album, previous/play-pause/next in the accent color; tap or swipe left opens Now Playing.
+
+### State and lifecycle
+
+- Saved across recreation (rotation): section and Más page, collection page stacks, open playlist, list positions (Música, collections, Playlists), Buscar query and selection, song selection mode and ids (`SongSelection.Saver`; ids no longer in the list are dropped by `KeepSelectionWithin`), lyrics open, queue sheet state, text dialogs with their text (new playlist, rename, description, the new-playlist chooser, «Agregar a playlist» by track ids). Destructive confirmations and menus are not saved (owner decision).
+- The Playlists list composes its `LazyColumn` only after Room delivers (before that, the «Nueva playlist» row alone): a list measured with one row clamped the restored position.
+- **Reconnection:** `PlayerConnection` starts from `LastPlaybackState` (the last real player state another connection saw, in memory, written only by `publishState`), marked `CONNECTING`, without past messages (`provisionalState`). The mini player and Now Playing stay visible while connecting; their controls and cover swipes are disabled until `CONNECTED`, and the position bar is not polled. Every `PlayerConnection` command is ignored without a controller. `MainActivity.onDestroy` forgets the copy unless `isChangingConfigurations`. After process death there is no copy: the UI starts empty, as before.
+- **Window theme:** `Theme.Nezh` extends `android:Theme.Material.Light.NoActionBar`; `values-night/themes.xml` uses `android:Theme.Material.NoActionBar`, so the window shown before Compose draws is dark in dark mode. Compose uses `NezhTheme` (dynamic color on API 31+, else the template purple schemes). `enableEdgeToEdge()`; the `Scaffold` applies system bars and display cutout insets.
+- **Dialogs and keyboard:** in landscape the software keyboard (Compose disables fullscreen IME) leaves no room for a whole dialog. `NameDialog`'s keyboard Done confirms when the name is valid; the description dialog is multi-line (Enter is a new line), so Back closes the keyboard and then shows Save/Cancel (`DialogKeyboardTest`). The import preview behaves like the latter.
+- **Open issue (not resolved):** an intermittent 1–2 s white screen when unlocking the Moto before Now Playing appears. It does not happen every time and has no confirmed root cause: the logs of the reported incident were gone, and the window-theme and reconnection changes above are not a proven fix. Capture the next incident with logcat filtered to Nezh (owner authorization per capture). Any investigation or fix must stay neutral in CPU, memory and battery: no polling, timers, wakelocks, persistent services or other continuous activity.
 
 ## 9. Testing and validation
 
-Use the existing test infrastructure and conventions.
+After implementing: run the most relevant unit tests, relevant instrumented tests, lint when appropriate, build Debug (and Release when R8 could matter), verify API compatibility, inspect the final diff. Do not modify tests merely to make them pass; do not disable tests, reduce coverage, add arbitrary delays or retries to hide intermittent failures. For flaky tests: report the exact tests, distinguish app from environment failures, keep the evidence, investigate before proposing changes. Do not claim device behavior without testing on that device. Do not ask the owner for checks that automated tests or ADB can do; ask only for listening, visual inspection or physical interaction.
 
-After implementation:
+### Commands
 
-1. Run the most relevant unit tests.
-2. Run relevant instrumented tests when appropriate.
-3. Run lint when appropriate.
-4. Build Debug.
-5. Build Release when appropriate.
-6. Verify API compatibility when relevant.
-7. Inspect the final diff.
+- JVM: `./gradlew :app:testDebugUnitTest`.
+- Builds: `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`, `:app:assembleRelease`.
+- Lint: `:app:lintVitalRelease` passes. `:app:lintDebug` currently fails on 12 pre-existing `UnsafeOptInUsageError` in `PlaybackService.kt` (Media3 unstable API); its other warnings are known (dependency versions, unused template colors, `AppBundleLocaleChanges` from the bilingual import report). New code must add none, and never `NewApi`.
+- Instrumented: install both APKs with `adb -s <serial> install -r -g`, then
+  `adb -s <serial> shell am instrument -w -r -e listener com.nezhlabs.nezh.playback.PlaybackSessionIsolation -e class <Class[#method],…> com.nezhlabs.nezh.test/androidx.test.runner.AndroidJUnitRunner`.
+  The `listener` (also set in `build.gradle.kts` for Gradle runs) stops `PlaybackService` and deletes the saved session before each test; every instrumented test must start without a saved session.
 
-Do not modify tests merely to make them pass.
+### Devices and coverage
 
-Do not disable tests, reduce test coverage, add arbitrary delays, or introduce retries to hide intermittent failures.
+- `Nezh_API_29`: Compose UI tests (`ui` package). `Medium_Phone_API_37.0`: playback tests (`playback` package); Compose rule tests cannot run there (Espresso 3.5.1 fails with `InputManager.getInstance`), use `ActivityScenario` (e.g. `NezhDynamicColorTest`, `WindowThemeTest`, `ProvisionalStateLifecycleTest`). `Nezh_API_23` (google_apis x86_64): minSdk checks.
+- `Nezh_API_29` and `Nezh_API_23` have `hw.keyboard=no`, so the software keyboard really shows (`SearchKeyboardNowPlayingTest`, `DialogKeyboardTest`).
+- Run one emulator at a time and close it before starting the next. Do not run Gradle while instrumented tests run (host load has caused intermittent failures). Run targeted tests; full suites only with a reason.
+- Landscape is tested with real rotation (`UiAutomation.setRotation`, e.g. `NowPlayingLandscapeTest`, `MainNavigationLandscapeTest`) and with sized boxes (`requiredSize`). Recreation is tested with `ActivityScenario.recreate()` and re-setting content (`RecreationStateUiTest`, `PlaylistImportUiTest`) or `StateRestorationTester`.
+- Tests that launch `MainActivity` must not depend on device state: find text through resources; `MainNavigationPlayerTest` sets default sections and restores the device's own.
+- In Compose UI tests, long-press and snackbar timeouts run on `compose.mainClock`; advance it (`SystemClock.sleep` does not). For long-press drags, send raw `MotionEvent`s (`QueueTabReorderTest`).
+- Emulator performance varies a lot between sessions: compare implementations in the same session, alternating order.
 
-If tests are flaky:
+### Known API-specific limitations
 
-- Report the exact failing tests.
-- Distinguish application failures from emulator or environment failures.
-- Preserve the original failure evidence.
-- Investigate before proposing changes.
+- API 23: `captureToImage` needs `PixelCopy` (API 26): pixel tests fail with `NoClassDefFoundError` (`SegmentedSeekBarUiTest`, `NowPlayingControlsColorTest`, `NowPlayingGesturesUiTest.theDirectionIsShownOverTheCoverOnlyWhileHolding`); `PlaylistCoverUiTest` and `ScanRibbonUiTest` skip their pixel checks there.
+- API 23: `SearchKeyboardNowPlayingTest` fails (the keyboard does not hide when Now Playing opens); documented for API 29 only.
+- API 23: a long `listOf()` in a test can run as a null array (`QueueDragUiTest` NPE; `NezhDatabaseMigrationTest` builds lists with `add()` for this reason). Cause not proven. Right after its first boot the API 23 framework once restarted and lost installed apps.
+- API 23: an `AlertDialog` with a text field needs two Backs (the import preview works around it; `NameDialog` does not).
+- API 29 emulator: once had a 16 MB app heap (fixed by `adb root; adb shell stop; adb shell start`) and host GPU errors (fixed with `-gpu swiftshader_indirect`).
 
-Do not claim that a feature works on physical hardware unless it has actually been verified there.
+### Known intermittent tests (cause not proven; each passed when repeated in isolation)
 
-Do not ask the project owner to perform tests that can reasonably be performed through existing automated tests or ADB. Request physical interaction only when human listening, visual inspection, or physical hardware interaction is genuinely necessary.
+- `QueueDragUiTest` (first run after cold boot, or full-package runs).
+- `UnicodePlaybackTest` (full playback-package runs).
+- `FormatCompatibilityTest.formatMatrix` (coincided with a host Gradle build).
+- `loadingAQueueOfThousandsOfTracksDoesNotBlockTheMainThread`.
+- `ArtworkImageTest.trackWithoutCoverShowsThePlaceholder` (API 29, full `ui` + `library` runs).
+- `PlaylistImportUiTest`: once "Detected multithreaded access to SnapshotStateObserver" on API 29 (0 of 15 reruns failed; likely Compose/test infrastructure).
+- `PlaylistPlaybackTest.aPlaylistQueueIsRestoredAfterTheProcessDies`: once "the service stops" in a long API 23 run; 9/9 twice in isolation.
 
-### Test fixtures and tools
+### Owner's device: Moto G7 Plus (Android 15)
 
-- Audio test fixtures in `app/src/androidTest/assets/` are generated by the scripts in `tools/fixtures/` (Python standard library only, deterministic). Regenerate them with those scripts; do not edit fixture files by hand. `make_tag_fixtures.py` makes `assets/tags/` (the collection fields per format).
-- Some fixtures are produced differently, as documented in `tools/README.md`: some are encoded on the device at test time, and the compressed ALAC files were encoded outside the project. Do not replace them without approval.
-- `tools/README.md` documents the format compatibility matrix and library-scan benchmarks, including the `adb logcat` tags used to read their results.
-- `tools/library-bench/generate_library.sh` creates files on the device. Use it only on an emulator, as its documentation states.
-- Instrumented format tests depend on the decoders available on each device. When reporting results, state the device or emulator and API level used.
+- Never use Gradle `connectedDebugAndroidTest` while it is connected: it uninstalls the app and wipes the owner's data. When it is connected, pin emulator commands with `ANDROID_SERIAL=emulator-5554` (or `-s`), and never restart the ADB server.
+- Do not install on it, run tests on it, read its logs or folders, or change it without the owner's explicit permission for that task. Folder access is limited to the folders named in each authorization.
+- Never start playback on it. `am instrument` force-stops Nezh (interrupting the owner's playback), and the `PlaybackSessionIsolation` listener would delete the owner's saved session.
 
-### Test devices
+### Fixtures and tools
 
-- Emulators:
-  - `Nezh_API_29`: Compose UI tests, i.e. the `ui` package.
-  - `Medium_Phone_API_37.0`: playback tests, i.e. the `playback` package.
-  - Compose UI tests that use the compose rule cannot run on API 37. Espresso 3.5.1 fails there with `InputManager.getInstance`. For API 37 checks, use `ActivityScenario` (see `NezhDynamicColorTest`).
-  - `Nezh_API_23` (google_apis x86_64, created on 2026-12-03): minSdk compatibility checks.
-    - Right after its first boot its Android framework once restarted by itself and lost the installed apps; reinstall if `am instrument` cannot find the instrumentation.
-    - On it, `listOf()` with 12 strings in a test (compiled to `filled-new-array/range`) ran as a null array; `NezhDatabaseMigrationTest` builds its SQL lists with `add()` for that reason. App code using the same instruction with 8–10 elements works there. Cause not proven.
-  - Run one emulator at a time, and close it before starting the next (owner's instruction, 2026-12-03). Run targeted tests; full suites only with a reason.
-  - `lint` must report no `NewApi` (minSdk 23): `Comparator.thenComparing` and similar Java 8 defaults need API 24; use Kotlin's `thenBy` / `compareBy`.
-- The owner's physical device is a Moto G7 Plus. While it is connected:
-  - Never use Gradle `connectedDebugAndroidTest`: it uninstalls the app and wipes the owner's data. Install with `adb -s <device> install -r` and run tests with `am instrument`.
-  - Do not install on it or change it without the owner's explicit permission.
-- Do not run Gradle on the host while instrumented tests are running. Avoid running the API 29 and API 37 suites in parallel. Host load has coincided with intermittent failures such as `FormatCompatibilityTest.formatMatrix`.
-- Every instrumented test must start without a saved playback session.
-  - `PlaybackSessionIsolation`, a `RunListener` registered as the `listener` runner argument in `build.gradle.kts`, stops `PlaybackService` and deletes the saved session before each test.
-  - Gradle passes that argument; `am instrument` does not. Add `-e listener com.hachicorp.nezh.playback.PlaybackSessionIsolation`.
-- Tests that launch `MainActivity` must not depend on the device's own state:
-  - The language: find UI text through `uiText(R.string.…)`.
-  - The section configuration: `MainNavigationPlayerTest` sets the defaults and restores the device's own settings afterwards. The owner may use the emulator app between test runs.
-- Known intermittent tests, cause not proven. Each has passed when repeated in isolation:
-  - `QueueDragUiTest`: first run after a cold boot, or during full-package runs.
-  - `UnicodePlaybackTest`: in full-package runs.
-  - `FormatCompatibilityTest.formatMatrix`.
-  - `loadingAQueueOfThousandsOfTracksDoesNotBlockTheMainThread`.
-  - `ArtworkImageTest.trackWithoutCoverShowsThePlaceholder` (API 29): failed in 2 of 4 full runs of the `ui` + `library` packages (its first wait, «cover shown»), passed 12 of 12 targeted runs, including with the same tests before it. The screen never turns off on that emulator. No relation with Playlists Core found; `ArtworkImage` was not changed.
-- Emulator performance varies a lot between sessions. For example, the same cover benchmark gave 49, 79 and 70 ms in three API 29 sessions. Compare two implementations in the same session, alternating which runs first, never across sessions.
-- In Compose UI tests, long-press and snackbar timeouts run on `compose.mainClock`; advance it, because `SystemClock.sleep` does not. For long-press drags, send raw `MotionEvent`s to the window, as `QueueTabReorderTest` does.
+- Audio fixtures in `app/src/androidTest/assets/` are generated by the Python scripts in `tools/fixtures/` (standard library only, deterministic). Regenerate them with those scripts; never edit them by hand. Some fixtures are encoded on the device or outside the project, as `tools/README.md` documents; do not replace them without approval.
+- `tools/README.md` documents the format compatibility matrix, scan benchmarks and their logcat tags. `tools/library-bench/generate_library.sh` creates files on the device: emulators only.
 
-## 10. Working procedure
+## 10. Roadmap
 
-Before making changes:
+The owner sets the order; do not start roadmap items unless assigned.
 
-1. Read `CLAUDE.md` and `SKILL.md` completely. `SKILL.md` is not loaded automatically; read it manually at the start of every task.
-2. Inspect the current Git branch and HEAD.
-3. Inspect modified, staged, and untracked files.
-4. Read relevant source files.
-5. Inspect existing project conventions.
-6. Check the dependency catalog before considering a dependency.
-7. Understand the requested behavior.
-8. Identify the minimum set of files that need to change.
-9. Mention important assumptions, risks, and scope.
+### Completed
 
-While implementing:
+- Local playback with Media3 and the ALAC fallback; SAF folders, Room index, metadata and artwork.
+- Advanced queue management; persistent playback session and its restoration.
+- Segmented seek bar and cover gestures; main navigation with configurable sections; English/Spanish localization.
+- Library search; Artistas, Álbumes and Géneros.
+- Playlists Core. Playlists Plus: custom covers, descriptions, the approved detail header, and playlist import (M3U/M3U8, iTunes TXT/TSV and XML). The 2×2 cover mosaic was dropped for good; do not reopen approved Playlists Plus decisions.
+- P7.1–P7.7: centered lyrics, landscape layouts, navigation rail when it fits, global scan ribbon, adaptive alphabet index, state preservation and lifecycle improvements, technical-information and dialog fixes.
+- Identity transition to NezhLabs (`com.nezhlabs.nezh`).
+- Launcher icon integration (technical). Its design is provisional (Section 2, "Launcher icon").
 
-- Keep changes scoped to the assigned task.
-- Avoid unrelated formatting or refactoring.
-- Do not overwrite user work.
-- Do not modify generated files manually.
-- Do not edit Gradle wrapper files unless required and approved.
-- Do not introduce unrelated improvements.
-- Do not make product decisions on behalf of the owner.
+### Open
 
-After implementing:
+- The intermittent white screen on unlock (Section 8, "State and lifecycle"). Not resolved.
+- The definitive launcher icon design, when the owner provides it.
 
-1. Summarize what changed.
-2. Explain relevant implementation decisions.
-3. List files created, modified, or removed.
-4. Run the most relevant tests.
-5. Run builds appropriate to the task.
-6. Report test and build results honestly.
-7. Mention anything that could not be verified.
-8. Report the final Git status.
+### Next (in this order)
 
-If a build or test fails, investigate the cause. Do not hide failures or claim success without evidence.
+1. **CI/CD and automatic updates through GitHub** (one stage). Integration, build and delivery automation (GitHub Actions or other tools decided during the stage), plus Nezh's distribution and automatic update mechanism through GitHub Releases. The concrete technical choices still have to be investigated and approved.
+2. **Sleep timer and favorites** (one stage). Sleep timer: stop playback automatically after a chosen period. Favorites: mark songs as favorites and reach them from the library.
+3. **Audio ducking.** Start with a read-only audit of audio focus and the current playback behavior; implement nothing until the audit defines a concrete scope.
+4. **Metadata enrichment.** A separate stage after audio ducking, not mixed with it.
+5. **Cast.**
+6. **Android Auto.**
 
-## 11. Git discipline
+### Ideas and backlog (not committed)
 
-- Do not commit unless explicitly requested.
-- Do not push unless explicitly requested.
-- Do not pull, merge, rebase, checkout, switch branches, reset, or rewrite Git history without explicit approval.
-- Do not discard uncommitted user changes.
-- Do not stage unrelated files.
-- `SKILL.md` is a versioned project document that defines the development methodology. Do not modify, move, rename, or delete it without explicit authorization.
-- Never include unrelated untracked files in staging.
-- Keep commits focused and descriptive when asked to commit.
-- Do not delete backups, fixtures, diagnostics, or user data without explicit approval.
-
-The project owner normally performs Git operations through the IDE.
-
-## 12. Communication
-
-Be concise, technical, and transparent.
-
-Before a significant decision, explain:
-
-- What needs to change.
-- Why it needs to change.
-- Alternatives considered.
-- Risks and trade-offs.
-
-If requirements are ambiguous, ask instead of inventing behavior.
-
-When reporting work, distinguish:
-
-- Confirmed facts.
-- Inferences.
-- Hypotheses.
-- Unverified assumptions.
-
-Do not overstate test coverage or validation.
-
-The project owner has final authority over product scope, architecture, dependencies, licensing, and implementation priorities.
+- Listening history: an idea still to be evaluated.
+- iTunes library synchronization beyond playlist import (library metadata, ratings, play counts, macOS and Windows exports): a future possibility. Nezh must remain fully usable without iTunes; metadata synchronization and file transfer are separate concerns.
+- The definitive launcher icon design: pending; the integrated icon is provisional (Section 2, "Launcher icon").

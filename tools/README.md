@@ -39,7 +39,7 @@ that the Java decoder reproduces it bit for bit. No file encoded by Apple softwa
 Run on any device (emulator or the Galaxy A54 with USB debugging):
 
 ```
-gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.hachicorp.nezh.playback.FormatCompatibilityTest
+gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nezhlabs.nezh.playback.FormatCompatibilityTest
 adb logcat -d -s NezhFormatMatrix
 ```
 
@@ -56,7 +56,7 @@ exists only in the test APK and runs in its own process (real cross-process quer
 **no files**, so it is safe on a personal phone:
 
 ```
-gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.hachicorp.nezh.library.LibraryScanBenchmarkTest
+gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nezhlabs.nezh.library.LibraryScanBenchmarkTest
 adb logcat -d -s NezhPerfBench
 ```
 

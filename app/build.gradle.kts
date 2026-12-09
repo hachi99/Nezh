@@ -5,13 +5,13 @@ plugins {
 }
 
 android {
-    namespace = "com.hachicorp.nezh"
+    namespace = "com.nezhlabs.nezh"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.hachicorp.nezh"
+        applicationId = "com.nezhlabs.nezh"
         minSdk = 23
         targetSdk = 37
         versionCode = 1
@@ -19,7 +19,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each instrumented test starts without a saved playback session (see PlaybackSessionIsolation).
-        testInstrumentationRunnerArguments["listener"] = "com.hachicorp.nezh.playback.PlaybackSessionIsolation"
+        testInstrumentationRunnerArguments["listener"] = "com.nezhlabs.nezh.playback.PlaybackSessionIsolation"
     }
 
     // Nezh is in English (default) and Spanish. Only these languages are packaged, also from the

@@ -8,15 +8,15 @@
             It serves generated names only and writes nothing to storage.
         -->
         <provider
-            android:name="com.hachicorp.nezh.library.BenchTreeProvider"
-            android:authorities="com.hachicorp.nezh.test.benchtree"
+            android:name="com.nezhlabs.nezh.library.BenchTreeProvider"
+            android:authorities="com.nezhlabs.nezh.test.benchtree"
             android:exported="true"
             android:process=":benchtree" />
 
         <!-- Test-only controllable tree for the library index tests (in-memory, no storage). -->
         <provider
-            android:name="com.hachicorp.nezh.library.TestTreeProvider"
-            android:authorities="com.hachicorp.nezh.test.tree"
+            android:name="com.nezhlabs.nezh.library.TestTreeProvider"
+            android:authorities="com.nezhlabs.nezh.test.tree"
             android:exported="true"
             android:process=":testtree" />
     </application>
