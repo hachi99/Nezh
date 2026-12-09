@@ -1,0 +1,171 @@
+# Signed release of Nezh, started by pushing a stable version tag (vMAJOR.MINOR.PATCH, e.g. v1.0.0)
+# that matches nezh.versionName in gradle.properties (see the comment there for the version
+# procedure). It tests, lints and builds the release APK signed with the owner's key, verifies it,
+# and creates a DRAFT GitHub Release with the APK and its SHA-256 checksum. The owner reviews and
+# publishes the draft by hand; this workflow never publishes and never creates or pushes tags.
+#
+# Secrets of the GitHub Environment "release" (Settings > Environments > release), whose
+# deployment rule admits only tags matching v*; only the build job uses that environment:
+#   NEZH_KEYSTORE_BASE64    the release keystore file, Base64-encoded
+#   NEZH_KEYSTORE_PASSWORD  the keystore password
+#   NEZH_KEY_ALIAS          the key alias
+#   NEZH_KEY_PASSWORD       the key password
+# They are a CI access copy, not a backup: the owner keeps the original keystore and its backups.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# Nothing by default: each job asks only for what it needs.
+permissions: {}
+
+# Runs for the same tag never overlap or cancel each other.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Signed release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The signing secrets live in this environment, not in the repository.
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      # The tagged commit (a tag push checks out exactly that commit).
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag and the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bash .github/scripts/release-checks.sh check-version "$TAG"
+
+      # Fails early, naming the missing secrets (never printing any value).
+      - name: Check the signing secrets
+        env:
+          NEZH_KEYSTORE_BASE64: ${{ secrets.NEZH_KEYSTORE_BASE64 }}
+          NEZH_KEYSTORE_PASSWORD: ${{ secrets.NEZH_KEYSTORE_PASSWORD }}
+          NEZH_KEY_ALIAS: ${{ secrets.NEZH_KEY_ALIAS }}
+          NEZH_KEY_PASSWORD: ${{ secrets.NEZH_KEY_PASSWORD }}
+        run: |
+          missing=
+          for name in NEZH_KEYSTORE_BASE64 NEZH_KEYSTORE_PASSWORD NEZH_KEY_ALIAS NEZH_KEY_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in the GitHub Environment 'release':$missing"
+            exit 1
+          fi
+
+      # versionCode must be greater than the one inside the latest published release's APK (read
+      # from the APK itself, not guessed from version names). Fails if that APK cannot be checked.
+      - name: Check against the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-checks.sh check-previous "$RUNNER_TEMP/previous-release"
+
+      # No Gradle cache: a release is built from the tagged sources and fresh dependencies only.
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # Without the signing secrets.
+      - name: Test and lint
+        run: sh ./gradlew testDebugUnitTest lintVitalRelease --continue
+
+      # The keystore exists only during this step, in the runner's temporary folder (outside the
+      # workspace, never uploaded), readable only by the runner user, and is removed when the step
+      # ends, whether Gradle succeeded or not. The Base64 copy leaves the shell's environment as soon
+      # as it is decoded, so Gradle is started without it. --no-daemon: the Gradle daemon does not
+      # outlive the step.
+      - name: Build the signed release APK
+        env:
+          NEZH_KEYSTORE_BASE64: ${{ secrets.NEZH_KEYSTORE_BASE64 }}
+          NEZH_KEYSTORE_PASSWORD: ${{ secrets.NEZH_KEYSTORE_PASSWORD }}
+          NEZH_KEY_ALIAS: ${{ secrets.NEZH_KEY_ALIAS }}
+          NEZH_KEY_PASSWORD: ${{ secrets.NEZH_KEY_PASSWORD }}
+        run: |
+          umask 077
+          export NEZH_KEYSTORE_FILE="$RUNNER_TEMP/nezh-release.keystore"
+          trap 'rm -f "$NEZH_KEYSTORE_FILE"' EXIT
+          printf '%s' "$NEZH_KEYSTORE_BASE64" | base64 --decode > "$NEZH_KEYSTORE_FILE"
+          unset NEZH_KEYSTORE_BASE64
+          sh ./gradlew assembleRelease --no-daemon
+
+      # Also if the step above was cancelled before its own cleanup ran.
+      - name: Remove the keystore
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/nezh-release.keystore"
+
+      - name: Verify the APK and write its checksum
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          apk="nezh-${TAG#v}.apk"
+          mkdir dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/$apk"
+          bash .github/scripts/release-checks.sh check-apk "dist/$apk" "$RUNNER_TEMP/previous-release"
+          cd dist
+          sha256sum "$apk" > "$apk.sha256"
+          sha256sum --check --strict "$apk.sha256"
+
+      - name: Keep the APK and checksum for the draft
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          # Only until the draft job (moments later) has attached them to the draft.
+          retention-days: 1
+
+  draft:
+    name: Draft GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job that can write, and it receives no signing secret.
+    permissions:
+      contents: write
+    steps:
+      - name: Get the APK and checksum
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+
+      # --draft: never published here. --verify-tag: never creates a tag. Right before creating the
+      # draft, the tag must still point to the commit the build job compiled (github.sha): a tag
+      # moved during the run fails here. Annotated tags are followed through the API to their commit.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          BUILT_SHA: ${{ github.sha }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::A release for $TAG already exists; delete it first to build it again."
+            exit 1
+          fi
+          target=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha')
+          for _ in 1 2 3 4 5; do
+            [ "${target%% *}" = tag ] || break
+            target=$(gh api "repos/$GH_REPO/git/tags/${target#* }" --jq '.object.type + " " + .object.sha')
+          done
+          if [ "$target" != "commit $BUILT_SHA" ]; then
+            echo "::error::Tag $TAG now points to $target, not the built commit $BUILT_SHA."
+            exit 1
+          fi
+          gh release create "$TAG" dist/* --draft --verify-tag --generate-notes --title "Nezh ${TAG#v}"
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] || {
+            echo "::error::The release for $TAG is not a draft."
+            exit 1
+          }

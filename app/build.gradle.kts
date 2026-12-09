@@ -4,6 +4,22 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Release signing comes from outside the repository: environment variables, or Gradle properties
+// with the same names in the user's own ~/.gradle/gradle.properties (never in this project's
+// gradle.properties, which is versioned). Example with placeholder values:
+//   NEZH_KEYSTORE_FILE=/absolute/path/outside/the/project/nezh-release.p12
+//   NEZH_KEYSTORE_PASSWORD=<keystore password>
+//   NEZH_KEY_ALIAS=nezh
+//   NEZH_KEY_PASSWORD=<key password>
+// With none of them the release APK is built unsigned (as in ordinary CI builds); with only some
+// of them the build stops. A release is never signed with the debug key.
+val releaseSigning = listOf("NEZH_KEYSTORE_FILE", "NEZH_KEYSTORE_PASSWORD", "NEZH_KEY_ALIAS", "NEZH_KEY_PASSWORD")
+    .associateWith { providers.environmentVariable(it).orElse(providers.gradleProperty(it)).orNull.orEmpty() }
+val missingReleaseSigning = releaseSigning.filterValues { it.isEmpty() }.keys
+if (missingReleaseSigning.isNotEmpty() && missingReleaseSigning.size < releaseSigning.size) {
+    throw GradleException("Release signing needs all of ${releaseSigning.keys}; missing: $missingReleaseSigning")
+}
+
 android {
     namespace = "com.nezhlabs.nezh"
     compileSdk {
@@ -14,8 +30,9 @@ android {
         applicationId = "com.nezhlabs.nezh"
         minSdk = 23
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        // Set in gradle.properties (nezh.versionCode, nezh.versionName), the only place to change them.
+        versionCode = providers.gradleProperty("nezh.versionCode").get().toInt()
+        versionName = providers.gradleProperty("nezh.versionName").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each instrumented test starts without a saved playback session (see PlaybackSessionIsolation).
@@ -29,8 +46,26 @@ android {
         localeFilters += listOf("en", "es")
     }
 
+    signingConfigs {
+        if (missingReleaseSigning.isEmpty()) {
+            create("release") {
+                val keystore = file(releaseSigning.getValue("NEZH_KEYSTORE_FILE"))
+                if (!keystore.isFile) throw GradleException("NEZH_KEYSTORE_FILE is not a file: $keystore")
+                if (keystore.canonicalPath.startsWith(rootDir.canonicalPath + File.separator)) {
+                    throw GradleException("The release keystore must be kept outside the project directory")
+                }
+                storeFile = keystore
+                storePassword = releaseSigning.getValue("NEZH_KEYSTORE_PASSWORD")
+                keyAlias = releaseSigning.getValue("NEZH_KEY_ALIAS")
+                keyPassword = releaseSigning.getValue("NEZH_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Null (unsigned APK) without the release signing credentials above.
+            signingConfig = signingConfigs.findByName("release")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
