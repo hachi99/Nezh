@@ -63,6 +63,7 @@ import com.nezhlabs.nezh.playback.PlaybackUiState
 import com.nezhlabs.nezh.playback.QueueItem
 import com.nezhlabs.nezh.playback.QueueSnapshot
 import com.nezhlabs.nezh.ui.theme.NezhTheme
+import com.nezhlabs.nezh.update.UpdateState
 
 /** User actions, kept together so the screen stays stateless. */
 data class PlayerActions(
@@ -99,6 +100,8 @@ data class PlayerActions(
     /** Buscar's «Reproducir coincidencias» was checked or unchecked. */
     val onPlayMatchesChange: (Boolean) -> Unit = {},
     val playlists: PlaylistActions = PlaylistActions(),
+    /** Más › «Buscar actualizaciones». */
+    val updates: UpdateActions = UpdateActions(),
 )
 
 /**
@@ -119,6 +122,8 @@ fun PlayerScreen(
     nowPlayingSupport: NowPlayingSupport = NowPlayingSupport(),
     sections: SectionSettings = SectionSettings(),
     searchPlaysMatches: Boolean = true,
+    /** What is known about updates, for Más › «Buscar actualizaciones». */
+    updates: UpdateState = UpdateState(installed = null, loaded = true),
 ) {
     val layout = sections.layout
     var destination by rememberSaveable {
@@ -188,6 +193,7 @@ fun PlayerScreen(
                                     onRemove = actions.onRemoveFolder,
                                     onRefresh = actions.onRefreshLibrary,
                                 )
+                                MorePage.Updates -> UpdatesScreen(state = updates, actions = actions.updates)
                                 MorePage.Licenses -> LicensesScreen(onClose = backToMore, backEnabled = !nowPlayingOpen)
                             }
                         }
@@ -227,6 +233,7 @@ private fun Destination.title(): Int = when (this) {
         is MorePage.HiddenSection -> p.section.label
         MorePage.EditSections -> R.string.more_edit_sections
         MorePage.Folders -> R.string.more_music_folders
+        MorePage.Updates -> R.string.more_check_updates
         MorePage.Licenses -> R.string.licenses_title
     }
 }

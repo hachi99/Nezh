@@ -22,6 +22,15 @@ import com.nezhlabs.nezh.playback.PlaybackSessionStore
 import com.nezhlabs.nezh.playback.StringLookup
 import com.nezhlabs.nezh.ui.SearchSettingsStore
 import com.nezhlabs.nezh.ui.SectionStore
+import com.nezhlabs.nezh.update.ApkDownloader
+import com.nezhlabs.nezh.update.GithubReleaseSource
+import com.nezhlabs.nezh.update.PlatformApkInspector
+import com.nezhlabs.nezh.update.PlatformHttpGet
+import com.nezhlabs.nezh.update.PreferencesUpdateStore
+import com.nezhlabs.nezh.update.SessionInstaller
+import com.nezhlabs.nezh.update.UpdateManager
+import com.nezhlabs.nezh.update.installedApp
+import com.nezhlabs.nezh.update.parseGithubRelease
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +126,26 @@ class NezhApplication : Application() {
      * it while it connects. In memory only (this process); the player stays the authority.
      */
     val lastPlaybackState = LastPlaybackState()
+
+    /**
+     * Updates from GitHub Releases: what was found and downloaded survives the process (the
+     * "updates" preferences and filesDir/updates); checks and downloads run only when asked.
+     */
+    /** The installation sessions of updates; holds Android's confirmation screens in memory. */
+    val sessionInstaller: SessionInstaller by lazy { SessionInstaller(this) }
+
+    val updates: UpdateManager by lazy {
+        val http = PlatformHttpGet()
+        UpdateManager(
+            scope = scope,
+            store = PreferencesUpdateStore(this),
+            source = GithubReleaseSource(http, ::parseGithubRelease),
+            downloader = ApkDownloader(http, PlatformApkInspector(packageManager), File(filesDir, "updates")),
+            sessions = sessionInstaller,
+            installed = installedApp(this),
+            clock = System::currentTimeMillis,
+        )
+    }
 
     private companion object {
         const val TAG = "NezhApplication"

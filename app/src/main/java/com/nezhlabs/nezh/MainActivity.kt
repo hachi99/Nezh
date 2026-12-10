@@ -2,6 +2,7 @@ package com.nezhlabs.nezh
 
 import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
@@ -54,6 +55,12 @@ import com.nezhlabs.nezh.ui.SearchSettingsStore
 import com.nezhlabs.nezh.ui.SectionStore
 import com.nezhlabs.nezh.ui.titleOrUntitled
 import com.nezhlabs.nezh.ui.theme.NezhTheme
+import com.nezhlabs.nezh.ui.UpdateActions
+import com.nezhlabs.nezh.ui.UpdatePrompt
+import com.nezhlabs.nezh.update.InstallState
+import com.nezhlabs.nezh.update.UpdateInstaller
+import com.nezhlabs.nezh.update.UpdateManager
+import com.nezhlabs.nezh.update.UpdateProblem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -68,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private val library: MusicLibrary get() = (application as NezhApplication).library
     private val sections: SectionStore get() = (application as NezhApplication).sections
     private val searchSettings: SearchSettingsStore get() = (application as NezhApplication).searchSettings
+    private val updates: UpdateManager get() = (application as NezhApplication).updates
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +83,16 @@ class MainActivity : ComponentActivity() {
         playerConnection = PlayerConnection(this, (application as NezhApplication).lastPlaybackState)
         library.load()
         keepQueueWithinLibrary()
+        // Opened, not recreated (a rotation): a known update is offered again, and GitHub is
+        // asked if the last successful check is 24 h old. In the background; startup does not wait.
+        if (savedInstanceState == null) updates.onAppOpened()
+        // Android's confirmation for an update, opened at once only while this Activity is in front;
+        // otherwise the update screens offer «Continuar instalación».
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                updates.confirmations.collect { showInstallConfirmation(it) }
+            }
+        }
         enableEdgeToEdge()
         setContent {
             NezhTheme {
@@ -82,12 +100,35 @@ class MainActivity : ComponentActivity() {
                 val libraryState by library.state.collectAsState()
                 val sectionSettings by sections.settings.collectAsState()
                 val playMatches by searchSettings.playMatches.collectAsState()
+                val updateState by updates.state.collectAsState()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 // The picker result is delivered even if the Activity was recreated meanwhile.
                 val pickFolder = rememberLauncherForActivityResult(
                     ActivityResultContracts.OpenDocumentTree()
                 ) { uri -> uri?.let(library::addFolder) }
+                // Back from Android's «install unknown apps» setting: install if now allowed.
+                val installSettings = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) { if (UpdateInstaller.mayRequestInstalls(this@MainActivity)) installUpdate() }
+                val updateActions = UpdateActions(
+                    onCheck = updates::checkNow,
+                    onDownload = updates::download,
+                    onCancelDownload = updates::cancelDownload,
+                    onInstall = ::installUpdate,
+                    onContinueInstall = {
+                        (updateState.install as? InstallState.AwaitingConfirmation)?.let { showInstallConfirmation(it.sessionId) }
+                    },
+                    onLater = updates::dismissPrompt,
+                    onOpenInstallSettings = {
+                        // Only asked for where the setting exists (API 26+, see UpdateInstaller.mayRequestInstalls).
+                        if (Build.VERSION.SDK_INT >= 26) try {
+                            installSettings.launch(UpdateInstaller.installPermissionSettings(this@MainActivity))
+                        } catch (e: ActivityNotFoundException) {
+                            updates.reportInstallProblem(UpdateProblem.INSTALLER_UNAVAILABLE)
+                        }
+                    },
+                )
 
                 /** Confirms a queue action on [track] with [message] (it takes the title). */
                 fun confirm(message: Int, track: Track) {
@@ -175,6 +216,7 @@ class MainActivity : ComponentActivity() {
                     onSectionVisited = sections::setLastVisited,
                     onPlayMatchesChange = searchSettings::setPlayMatches,
                     playlists = playlistActions(::notify),
+                    updates = updateActions,
                 )
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -193,10 +235,44 @@ class MainActivity : ComponentActivity() {
                             nowPlayingSupport = nowPlayingSupport,
                             sections = settings,
                             searchPlaysMatches = searchPlaysMatches,
+                            updates = updateState,
                         )
                     }
+                    UpdatePrompt(updateState, updateActions)
                 }
             }
+        }
+    }
+
+    /**
+     * Hands the verified update to Android's installer (a session), after checking it again;
+     * Android asks the user to confirm. Where Nezh may not ask to install apps yet, explains how
+     * to allow it.
+     */
+    private fun installUpdate() {
+        lifecycleScope.launch {
+            val apk = updates.verifiedApkForInstall() ?: return@launch
+            if (!UpdateInstaller.mayRequestInstalls(this@MainActivity)) {
+                updates.reportInstallProblem(UpdateProblem.INSTALL_NOT_ALLOWED)
+                return@launch
+            }
+            updates.install(apk)
+        }
+    }
+
+    /**
+     * Opens Android's confirmation for an update session, from this visible Activity (a receiver
+     * may not start activities while Nezh is in the background). If Android refuses, the session
+     * keeps waiting and the screen still offers to continue or to install again.
+     */
+    private fun showInstallConfirmation(sessionId: Int) {
+        val confirmation = (application as NezhApplication).sessionInstaller.confirmation(sessionId) ?: return
+        try {
+            startActivity(confirmation)
+        } catch (e: ActivityNotFoundException) {
+            updates.reportInstallProblem(UpdateProblem.INSTALLER_UNAVAILABLE)
+        } catch (e: SecurityException) {
+            updates.reportInstallProblem(UpdateProblem.INSTALLER_UNAVAILABLE)
         }
     }
 
@@ -316,6 +392,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         playerConnection.connect()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // An installation session that ended while Nezh was away no longer keeps it waiting.
+        updates.refreshInstall()
     }
 
     override fun onStop() {

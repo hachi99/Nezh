@@ -98,12 +98,14 @@ internal sealed interface MorePage : Serializable {
     data class HiddenSection(val section: Section) : MorePage
     data object EditSections : MorePage
     data object Folders : MorePage
+    data object Updates : MorePage
     data object Licenses : MorePage
 
     val stateKey: String get() = when (this) {
         is HiddenSection -> section.key
         EditSections -> "edit-sections"
         Folders -> "folders"
+        Updates -> "updates"
         Licenses -> "licenses"
     }
 }
@@ -221,7 +223,10 @@ private fun BarLabel(text: String) {
 
 // --- Más ----------------------------------------------------------------------------------------
 
-/** Más: the hidden sections (only when there are some), then Editar secciones, Carpetas and Licencias. */
+/**
+ * Más: the hidden sections (only when there are some), then Editar secciones, Carpetas, Buscar
+ * actualizaciones and Licencias.
+ */
 @Composable
 internal fun MoreScreen(layout: SectionLayout, onOpen: (MorePage) -> Unit, modifier: Modifier = Modifier) {
     LazyColumn(modifier = modifier) {
@@ -235,6 +240,7 @@ internal fun MoreScreen(layout: SectionLayout, onOpen: (MorePage) -> Unit, modif
         }
         item(key = "edit") { MoreRow(R.drawable.ic_edit, stringResource(R.string.more_edit_sections)) { onOpen(MorePage.EditSections) } }
         item(key = "folders") { MoreRow(R.drawable.ic_folder, stringResource(R.string.more_music_folders)) { onOpen(MorePage.Folders) } }
+        item(key = "updates") { MoreRow(R.drawable.ic_system_update, stringResource(R.string.more_check_updates)) { onOpen(MorePage.Updates) } }
         item(key = "licenses") { MoreRow(R.drawable.ic_info, stringResource(R.string.licenses_title)) { onOpen(MorePage.Licenses) } }
     }
 }
