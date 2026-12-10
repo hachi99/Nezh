@@ -70,14 +70,41 @@ read_manifest() {
   [ "$APK_PACKAGE" = "$PACKAGE" ] || fail "$1: package $APK_PACKAGE, expected $PACKAGE"
 }
 
+# The certificate lines of `apksigner verify --print-certs`, in the formats Nezh knows:
+#   Build Tools 36.x:   "Signer #1 certificate SHA-256 digest: <hex>"
+#   Build Tools 37.0.0: "V2 Signer: certificate SHA-256 digest: <hex>" (labelled by scheme)
+readonly SIGNER_LINE='^(Signer #[0-9]+|V[0-9]+(\.[0-9]+)? Signer:) certificate'
+
+# The distinct values of FIELD ("SHA-256 digest", "DN") in apksigner's OUTPUT, one per line; fails
+# if any line with that field is in another format (never guess what an unknown line means).
+signer_values() { # signer_values OUTPUT FIELD
+  local all known
+  all=$(grep -c "certificate $2: " <<<"$1" || true)
+  known=$(grep -cE "$SIGNER_LINE $2: " <<<"$1" || true)
+  [ "$all" -eq "$known" ] || return 1
+  grep -E "$SIGNER_LINE $2: " <<<"$1" | sed "s/^.* certificate $2: //" | sort -u
+}
+
 # Verifies the APK signature (every scheme the APK's minSdk needs) and sets SIGNER_DIGEST and
-# SIGNER_DN for its only signer.
+# SIGNER_DN. Requires apksigner to report exactly one signer and, in its certificate lines (which
+# may repeat one certificate per scheme), exactly one certificate: one well-formed SHA-256 digest
+# and one DN. Anything missing, unknown or ambiguous fails.
 verify_signature() {
-  local out
-  out=$("$(build_tools)/apksigner" verify --print-certs "$1" 2>&1) || fail "$1: the APK signature does not verify"
-  [ "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest: ' <<<"$out")" -eq 1 ] || fail "$1: expected exactly one signer"
-  SIGNER_DIGEST=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$out" | tr -d '\r')
-  SIGNER_DN=$(sed -n 's/^Signer #1 certificate DN: //p' <<<"$out" | tr -d '\r')
+  local tools out digests dns revision
+  tools=$(build_tools)
+  # For diagnosis only: never a reason to stop.
+  revision=$(sed -n 's/^Pkg.Revision=//p' "$tools/source.properties" 2>/dev/null | tr -d '\r' || true)
+  echo "Build Tools ${revision:-unknown}, apksigner $("$tools/apksigner" --version 2>/dev/null | tr -d '\r' || true)"
+  out=$("$tools/apksigner" verify --verbose --print-certs "$1" 2>&1) || fail "$1: the APK signature does not verify"
+  out=$(tr -d '\r' <<<"$out")
+  [ "$(grep -c '^Number of signers: ' <<<"$out" || true)" -eq 1 ] && grep -qx 'Number of signers: 1' <<<"$out" ||
+    fail "$1: expected exactly one signer"
+  digests=$(signer_values "$out" 'SHA-256 digest') && [[ $digests =~ ^[0-9a-f]{64}$ ]] ||
+    fail "$1: expected exactly one signing certificate"
+  dns=$(signer_values "$out" 'DN') && [ -n "$dns" ] && [ "$(wc -l <<<"$dns")" -eq 1 ] ||
+    fail "$1: expected exactly one certificate DN"
+  SIGNER_DIGEST=$digests
+  SIGNER_DN=$dns
 }
 
 check_version() {
