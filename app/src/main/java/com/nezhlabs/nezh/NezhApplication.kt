@@ -14,6 +14,7 @@ import com.nezhlabs.nezh.library.artwork.ArtworkStore
 import com.nezhlabs.nezh.library.db.NezhDatabase
 import com.nezhlabs.nezh.library.playlist.PlaylistCoverProcessor
 import com.nezhlabs.nezh.library.playlist.PlaylistStore
+import com.nezhlabs.nezh.library.favorites.FavoritesStore
 import com.nezhlabs.nezh.library.playlist.imports.ContentResolverImportFiles
 import com.nezhlabs.nezh.library.playlist.imports.PlaylistImporter
 import com.nezhlabs.nezh.library.playlist.imports.ReportLanguages
@@ -83,6 +84,9 @@ class NezhApplication : Application() {
     val playlists: PlaylistStore by lazy {
         PlaylistStore(database, ArtworkStore(File(filesDir, "playlist-covers"))).also { store -> scope.launch { store.sweepCovers() } }
     }
+
+    /** The user's favorite songs (Room's favorites table); the only writer. */
+    val favorites: FavoritesStore by lazy { FavoritesStore(database) }
 
     /** Makes picked images into playlist covers. */
     val playlistCovers: PlaylistCoverProcessor by lazy { PlaylistCoverProcessor() }

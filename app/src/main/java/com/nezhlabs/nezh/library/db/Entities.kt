@@ -229,3 +229,24 @@ data class PlaylistEntryEntity(
     /** The file name an imported entry named, extension included (version 6); null otherwise. */
     val sourceFileName: String? = null,
 )
+
+/**
+ * A favorite song (version 7): one row per track (TrackIdentity), so a song is a favorite at most
+ * once, and the same file reached through nested folders is one favorite. No foreign key to
+ * `tracks`: a favorite survives its song leaving the library (a folder removed, orphans deleted) and
+ * works again when the same track returns; meanwhile it shows its snapshots.
+ */
+@Entity(tableName = "favorites")
+data class FavoriteEntity(
+    @PrimaryKey val trackId: String,
+    // What the track was when added, shown while it is unavailable, as for playlist entries.
+    /** Track.title: the tag title, else the file-name title. */
+    val titleSnapshot: String,
+    /** Track.performer. */
+    val artistSnapshot: String?,
+    val albumSnapshot: String?,
+    /** Track.albumOwner (album artist, else artist). */
+    val albumOwnerSnapshot: String?,
+    /** Epoch milliseconds. */
+    val addedAt: Long,
+)

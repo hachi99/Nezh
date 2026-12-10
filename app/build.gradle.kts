@@ -34,6 +34,9 @@ android {
         versionCode = providers.gradleProperty("nezh.versionCode").get().toInt()
         versionName = providers.gradleProperty("nezh.versionName").get()
 
+        // Fixed, not derived from the debug application ID, so the instrumentation command stays
+        // com.nezhlabs.nezh.test/androidx.test.runner.AndroidJUnitRunner.
+        testApplicationId = "com.nezhlabs.nezh.test"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each instrumented test starts without a saved playback session (see PlaybackSessionIsolation).
         testInstrumentationRunnerArguments["listener"] = "com.nezhlabs.nezh.playback.PlaybackSessionIsolation"
@@ -63,6 +66,11 @@ android {
     }
 
     buildTypes {
+        // A separate app (com.nezhlabs.nezh.debug, "Nezh Debug" from src/debug/res) that installs
+        // beside the release one, with its own data, signed with the usual debug key.
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             // Null (unsigned APK) without the release signing credentials above.
             signingConfig = signingConfigs.findByName("release")

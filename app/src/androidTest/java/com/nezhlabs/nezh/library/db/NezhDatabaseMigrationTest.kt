@@ -117,7 +117,7 @@ class NezhDatabaseMigrationTest {
             // And the library DAOs read the migrated data as before.
             assertEquals("Canción A", db.trackDao().getTrack("p::Music/a.mp3")?.title)
             assertEquals(2, db.folderDao().getAll().size)
-            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(7L, db.rows("PRAGMA user_version").single().single())
         } finally {
             db.close()
         }
@@ -152,7 +152,7 @@ class NezhDatabaseMigrationTest {
         createVersion2WithData()
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(7L, db.rows("PRAGMA user_version").single().single())
             assertEquals(
                 listOf(
                     // Was READ (1): PENDING (0) now, with its title, artist, album, cover... kept.
@@ -225,7 +225,7 @@ class NezhDatabaseMigrationTest {
         assertEquals("the version 3 file has data in every table", true, before.values.all { it.isNotEmpty() })
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(7L, db.rows("PRAGMA user_version").single().single())
             before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT * FROM $table ORDER BY 1")) }
             assertEquals(emptyList<Any>(), db.rows("SELECT * FROM playlists"))
             assertEquals(emptyList<Any>(), db.rows("SELECT * FROM playlist_entries"))
@@ -290,7 +290,7 @@ class NezhDatabaseMigrationTest {
         assertEquals("the version 4 file has data in every table", true, before.values.all { it.isNotEmpty() })
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(7L, db.rows("PRAGMA user_version").single().single())
             // Version 6 adds a column to playlist_entries: compare the columns version 4 had.
             before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT ${columnsBefore6(table)} FROM $table ORDER BY 1")) }
             assertEquals(
@@ -359,7 +359,7 @@ class NezhDatabaseMigrationTest {
         assertEquals("the version 5 file has data in every table", true, before.values.all { it.isNotEmpty() })
         val db = NezhDatabase.open(context, name)
         try {
-            assertEquals(6L, db.rows("PRAGMA user_version").single().single())
+            assertEquals(7L, db.rows("PRAGMA user_version").single().single())
             before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT ${columnsBefore6(table)} FROM $table ORDER BY 1")) }
             assertEquals(listOf(null, null, null), db.rows("SELECT sourceFileName FROM playlist_entries").map { it.single() })
             assertEquals("trackId may be null", 0L, db.column("playlist_entries", "trackId")[3])
@@ -392,6 +392,70 @@ class NezhDatabaseMigrationTest {
             }
             dao.deletePlaylist("pa")
             assertEquals("cascade", listOf("e3"), db.rows("SELECT entryId FROM playlist_entries").map { it.single() })
+        } finally {
+            db.close()
+        }
+    }
+
+    /**
+     * schemas/6.json on top of version 5: playlist_entries rebuilt (trackId nullable, sourceFileName),
+     * and Room's identity for version 6.
+     */
+    private val version6Changes = buildList {
+        add(
+            "CREATE TABLE `playlist_entries_new` (`entryId` TEXT NOT NULL, `playlistId` TEXT NOT NULL, `position` INTEGER NOT NULL, " +
+                "`trackId` TEXT, `titleSnapshot` TEXT NOT NULL, `artistSnapshot` TEXT, `albumSnapshot` TEXT, `albumOwnerSnapshot` TEXT, " +
+                "`addedAt` INTEGER NOT NULL, `sourceFileName` TEXT, PRIMARY KEY(`entryId`), FOREIGN KEY(`playlistId`) " +
+                "REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        add("INSERT INTO `playlist_entries_new` SELECT *, NULL FROM `playlist_entries`")
+        add("DROP TABLE `playlist_entries`")
+        add("ALTER TABLE `playlist_entries_new` RENAME TO `playlist_entries`")
+        add("CREATE UNIQUE INDEX `index_playlist_entries_playlistId_position` ON `playlist_entries` (`playlistId`, `position`)")
+        add("CREATE INDEX `index_playlist_entries_trackId` ON `playlist_entries` (`trackId`)")
+        add("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b8c6a45bc2d0f75cd515cd80688a0216')")
+    }
+
+    private fun createVersion6WithData() {
+        createVersion5WithData()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            version6Changes.forEach(db::execSQL)
+            db.execSQL("INSERT INTO playlist_entries VALUES ('e4', 'pa', 4096, NULL, 'Lost song', 'Nobody', NULL, NULL, 10, '04 Lost song.mp3')")
+            db.version = 6
+        }
+    }
+
+    /**
+     * Version 6 → 7 adds the favorites table, empty: every other table keeps every row; a favorite
+     * is one per track, and needs no track in the library.
+     */
+    @Test
+    fun version7AddsAnEmptyFavoritesTableAndChangesNothingElse() {
+        createVersion6WithData()
+        val tables = existingTables + "playlists" + "playlist_entries"
+        val before = SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+            tables.associateWith { table -> raw.rawQuery("SELECT * FROM $table ORDER BY 1", null).use(::rowsOf) }
+        }
+        assertEquals("the version 6 file has data in every table", true, before.values.all { it.isNotEmpty() })
+        val db = NezhDatabase.open(context, name)
+        try {
+            assertEquals(7L, db.rows("PRAGMA user_version").single().single())
+            before.forEach { (table, rows) -> assertEquals("$table unchanged", rows, db.rows("SELECT * FROM $table ORDER BY 1")) }
+            assertEquals(emptyList<Any>(), db.rows("SELECT * FROM favorites"))
+            assertEquals(emptyList<Any>(), db.rows("PRAGMA foreign_key_check"))
+
+            val dao = db.favoriteDao()
+            val favorite = FavoriteEntity("p::Music/a.mp3", "Canción A", "Artista", "Álbum", "Varios", 11)
+            val gone = FavoriteEntity("p::Gone/z.mp3", "Z", null, null, null, 12)
+            dao.insert(favorite)
+            dao.insert(gone)
+            assertEquals("a track is a favorite once; the first row stays", -1L, dao.insert(favorite.copy(titleSnapshot = "Otra", addedAt = 99)))
+            assertEquals(setOf(favorite, gone), dao.all().toSet())
+            // Not tied to the library: removing the track leaves its favorite.
+            db.openHelper.writableDatabase.execSQL("DELETE FROM tracks")
+            assertEquals(setOf(favorite, gone), dao.all().toSet())
+            assertEquals(1, dao.delete(gone.trackId))
+            assertEquals(listOf(favorite), dao.all())
         } finally {
             db.close()
         }

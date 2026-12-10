@@ -401,3 +401,20 @@ data class TrackLocation(
     val position: Int,
     val documentUri: String,
 )
+
+/** The favorites (FavoritesStore is the only writer). */
+@Dao
+interface FavoriteDao {
+    @Query("SELECT * FROM favorites")
+    fun observeAll(): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM favorites")
+    fun all(): List<FavoriteEntity>
+
+    /** The new row's id, or -1 when the track already was a favorite (that row is kept as it is). */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insert(favorite: FavoriteEntity): Long
+
+    @Query("DELETE FROM favorites WHERE trackId = :trackId")
+    fun delete(trackId: String): Int
+}

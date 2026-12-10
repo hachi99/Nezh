@@ -235,7 +235,8 @@ internal fun LetterHeader(label: String) {
 
 /**
  * One song: square cover filling the row's height at the left edge, title (bold) over
- * artist · album (lower contrast), the options menu, and room for the index. A hairline separator
+ * artist · album (lower contrast), the options menu, and room for the index. The menu ends with
+ * «Add to / Remove from Favorites» wherever the main screen provides the favorites. A hairline separator
  * at the bottom; no padding, card, corner or background of its own. The current song is marked by
  * a play glyph and the title in the accent color (and announced as playing).
  *
@@ -384,10 +385,29 @@ internal fun SongRow(
                             },
                         )
                     }
+                    FavoriteMenuItem(track, available, onCloseMenu)
                 }
             }
         }
     }
+}
+
+/**
+ * «Add to Favorites» or «Remove from Favorites», as [track] is now (LocalFavorites); none where the
+ * favorites are not provided. An unavailable song can only be removed: it may have no track at all.
+ */
+@Composable
+private fun FavoriteMenuItem(track: Track, available: Boolean, onCloseMenu: () -> Unit) {
+    val favorites = LocalFavorites.current ?: return
+    val favorite = track.id in favorites
+    if (!available && !favorite) return
+    DropdownMenuItem(
+        text = { Text(stringResource(if (favorite) R.string.action_remove_from_favorites else R.string.action_add_to_favorites)) },
+        onClick = {
+            onCloseMenu()
+            if (favorite) favorites.actions.onRemove(track) else favorites.actions.onAdd(track)
+        },
+    )
 }
 
 /** How much an unavailable playlist entry is dimmed. */

@@ -34,6 +34,16 @@
     <string name="playlist_new_import">Import from a file</string>
     <string name="playlist_new_import_hint">M3U, M3U8, iTunes</string>
     <string name="playlists_empty">You have no playlists yet.</string>
+
+    <!-- Favorites (top of Playlists, and every song menu) -->
+    <string name="favorites">Favorites</string>
+    <string name="favorites_empty">No favorites yet. Add songs from their ⋮ menu.</string>
+    <string name="action_add_to_favorites">Add to Favorites</string>
+    <string name="action_remove_from_favorites">Remove from Favorites</string>
+    <string name="favorites_added">Added to Favorites: %1$s</string>
+    <string name="favorites_removed">Removed from Favorites: %1$s</string>
+    <string name="favorites_change_failed">Favorites could not be changed.</string>
+    <string name="favorites_nothing_available">None of your favorites is available.</string>
     <string name="playlist_empty">This playlist is empty. Add songs from their menu (⋮) in Music, Search or an album.</string>
     <string name="playlist_name">Name</string>
     <string name="playlist_create">Create</string>
@@ -155,6 +165,19 @@
     <string name="remove_folder_title">Remove “%1$s” from the library?</string>
     <string name="remove_folder_message">Nezh will no longer have access to this folder, and its songs will leave the library and the queue. No files are deleted.</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_accept">Accept</string>
+
+    <!-- Sleep timer (queue sheet) -->
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer_on">On</string>
+    <plurals name="sleep_timer_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <string name="sleep_timer_end_of_song">At the end of the current song</string>
+    <string name="sleep_timer_turn_off">Turn off the timer</string>
+    <string name="sleep_timer_pauses_in">Playback pauses in %1$s</string>
+    <string name="sleep_timer_pauses_at_end">Playback pauses at the end of the current song</string>
 
     <!-- Library notices -->
     <string name="notice_folder_already_added">That folder is already in the library.</string>

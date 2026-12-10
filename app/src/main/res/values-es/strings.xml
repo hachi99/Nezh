@@ -33,6 +33,16 @@
     <string name="playlist_new_import">Importar desde un archivo</string>
     <string name="playlist_new_import_hint">M3U, M3U8, iTunes</string>
     <string name="playlists_empty">Todavía no tienes playlists.</string>
+
+    <!-- Favorites (top of Playlists, and every song menu) -->
+    <string name="favorites">Favoritos</string>
+    <string name="favorites_empty">Todavía no tienes favoritos. Agrégalos desde el menú ⋮ de una canción.</string>
+    <string name="action_add_to_favorites">Agregar a Favoritos</string>
+    <string name="action_remove_from_favorites">Quitar de Favoritos</string>
+    <string name="favorites_added">Agregada a Favoritos: %1$s</string>
+    <string name="favorites_removed">Quitada de Favoritos: %1$s</string>
+    <string name="favorites_change_failed">No se pudieron modificar los favoritos.</string>
+    <string name="favorites_nothing_available">Ninguno de tus favoritos está disponible.</string>
     <string name="playlist_empty">Esta playlist está vacía. Agrega canciones desde su menú (⋮) en Música, Buscar o un álbum.</string>
     <string name="playlist_name">Nombre</string>
     <string name="playlist_create">Crear</string>
@@ -162,6 +172,20 @@
     <string name="remove_folder_title">¿Quitar «%1$s» de la biblioteca?</string>
     <string name="remove_folder_message">Nezh dejará de tener acceso a esta carpeta y sus canciones saldrán de la biblioteca y de la cola. Los archivos no se borran.</string>
     <string name="action_cancel">Cancelar</string>
+    <string name="action_accept">Aceptar</string>
+
+    <!-- Sleep timer (queue sheet) -->
+    <string name="sleep_timer">Temporizador de apagado</string>
+    <string name="sleep_timer_on">Activado</string>
+    <plurals name="sleep_timer_minutes">
+        <item quantity="one">%1$d minuto</item>
+        <item quantity="many">%1$d minutos</item>
+        <item quantity="other">%1$d minutos</item>
+    </plurals>
+    <string name="sleep_timer_end_of_song">Al terminar la canción actual</string>
+    <string name="sleep_timer_turn_off">Desactivar el temporizador</string>
+    <string name="sleep_timer_pauses_in">La reproducción se pausará en %1$s</string>
+    <string name="sleep_timer_pauses_at_end">La reproducción se pausará al terminar la canción actual</string>
 
     <!-- Library notices -->
     <string name="notice_folder_already_added">Esa carpeta ya está en la biblioteca.</string>

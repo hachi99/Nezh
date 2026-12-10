@@ -35,6 +35,8 @@ import java.util.concurrent.ConcurrentHashMap
 class SessionInstaller(
     context: Context,
     prefsName: String = PREFS_NAME,
+    /** The package every session installs: Nezh's (tests install their own debug build). */
+    private val appPackage: String = UPDATE_PACKAGE,
     /** Where Android sends a session's results: Nezh's receiver (tests use their own). */
     private val resultIntent: (Context) -> Intent = { Intent(it, InstallResultReceiver::class.java) },
 ) : InstallSessions {
@@ -81,7 +83,7 @@ class SessionInstaller(
     override fun install(apk: InstallableApk): SessionStart {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             // Android refuses the session if the APK is another package.
-            setAppPackageName(UPDATE_PACKAGE)
+            setAppPackageName(appPackage)
             setSize(apk.file.length())
             if (Build.VERSION.SDK_INT >= 26) setInstallReason(PackageManager.INSTALL_REASON_USER)
             // Never without the user's confirmation, whatever the default.

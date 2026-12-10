@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -62,6 +64,7 @@ import com.nezhlabs.nezh.playback.PlaybackErrorStage
 import com.nezhlabs.nezh.playback.PlaybackUiState
 import com.nezhlabs.nezh.playback.QueueItem
 import com.nezhlabs.nezh.playback.QueueSnapshot
+import com.nezhlabs.nezh.playback.SleepTimerChoice
 import com.nezhlabs.nezh.ui.theme.NezhTheme
 import com.nezhlabs.nezh.update.UpdateState
 
@@ -88,6 +91,8 @@ data class PlayerActions(
     val onRemoveFromQueue: (QueueSnapshot, Int) -> Unit = { _, _ -> },
     val onMoveInQueue: (QueueSnapshot, Int, Int) -> Unit = { _, _, _ -> },
     val onClearUpcoming: (QueueSnapshot) -> Unit = {},
+    /** The queue's sleep timer: set, replace, or (null) switch off. */
+    val onSetSleepTimer: (SleepTimerChoice?) -> Unit = {},
     val onAddFolder: () -> Unit = {},
     val onReauthorizeFolder: (LibraryFolder) -> Unit = {},
     val onRemoveFolder: (LibraryFolder) -> Unit = {},
@@ -100,6 +105,8 @@ data class PlayerActions(
     /** Buscar's «Reproducir coincidencias» was checked or unchecked. */
     val onPlayMatchesChange: (Boolean) -> Unit = {},
     val playlists: PlaylistActions = PlaylistActions(),
+    /** Every song menu's «Add to / Remove from Favorites», and the Favorites page. */
+    val favorites: FavoriteActions = FavoriteActions(),
     /** Más › «Buscar actualizaciones». */
     val updates: UpdateActions = UpdateActions(),
 )
@@ -157,6 +164,10 @@ fun PlayerScreen(
     // Replaced whole, never changed in place; an ArrayList, which the saved state can hold.
     var addingIds by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val onAddToPlaylist: (List<Track>) -> Unit = { tracks -> addingIds = tracks.mapTo(ArrayList()) { it.id } }
+    // Read once Room has them, and kept while this screen is shown: the song menus show them all.
+    val favoriteActions = actions.favorites
+    val favoriteList by remember(favoriteActions.observe) { favoriteActions.observe() }.collectAsState(initial = null)
+    val favorites = remember(favoriteList, favoriteActions) { favoriteList?.let { Favorites(it, favoriteActions) } }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // Where height is short (landscape), the sections go in a rail at the left; else the bar below.
         val rail = useNavigationRail(maxWidth, maxHeight)
@@ -178,23 +189,26 @@ fun PlayerScreen(
                     PlaybackMessages(playback, onRetryConnection = actions.onRetryConnection)
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    savedStates.SaveableStateProvider(destination.stateKey) {
-                        when (val shown = destination) {
-                            is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {
-                                destination = Destination.FromMore(it)
-                            }
-                            is Destination.FromMore -> when (val page = shown.page) {
-                                is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {}
-                                MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
-                                MorePage.Folders -> FoldersTab(
-                                    library = library,
-                                    onAddFolder = actions.onAddFolder,
-                                    onReauthorize = actions.onReauthorizeFolder,
-                                    onRemove = actions.onRemoveFolder,
-                                    onRefresh = actions.onRefreshLibrary,
-                                )
-                                MorePage.Updates -> UpdatesScreen(state = updates, actions = actions.updates)
-                                MorePage.Licenses -> LicensesScreen(onClose = backToMore, backEnabled = !nowPlayingOpen)
+                    // Every song menu below offers «Add to / Remove from Favorites».
+                    CompositionLocalProvider(LocalFavorites provides favorites) {
+                        savedStates.SaveableStateProvider(destination.stateKey) {
+                            when (val shown = destination) {
+                                is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {
+                                    destination = Destination.FromMore(it)
+                                }
+                                is Destination.FromMore -> when (val page = shown.page) {
+                                    is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {}
+                                    MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
+                                    MorePage.Folders -> FoldersTab(
+                                        library = library,
+                                        onAddFolder = actions.onAddFolder,
+                                        onReauthorize = actions.onReauthorizeFolder,
+                                        onRemove = actions.onRemoveFolder,
+                                        onRefresh = actions.onRefreshLibrary,
+                                    )
+                                    MorePage.Updates -> UpdatesScreen(state = updates, actions = actions.updates)
+                                    MorePage.Licenses -> LicensesScreen(onClose = backToMore, backEnabled = !nowPlayingOpen)
+                                }
                             }
                         }
                     }

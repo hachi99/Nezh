@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -105,20 +109,51 @@ internal fun LibraryTab(
     }
 }
 
+/**
+ * Música's metadata, right under the section's title, as one line at the left: how many songs
+ * (secondary), «·», and «Seleccionar», a text action in the accent color (no button shape). No bar
+ * of its own: no background, and only [LibraryHeaderHeight] tall.
+ *
+ * Seleccionar's touch area is 48 dp tall all the same: Compose widens a touch target smaller than
+ * that. The 4 dp it gains above its row are the end of the title bar under the title, where nothing
+ * else takes taps («Ahora suena» is at the other end, and its own 48 dp end 4 dp before anyway).
+ */
 @Composable
 private fun LibraryHeader(trackCount: Int, selection: SongSelection) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().height(LibraryHeaderHeight).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = pluralStringResource(R.plurals.library_track_count, trackCount, trackCount),
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        SelectButton(selection)
+        // Only a visual separator: TalkBack reads the count, then the button.
+        Text(
+            text = "·",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics {},
+        )
+        Text(
+            text = stringResource(R.string.action_select),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            modifier = Modifier
+                .fillMaxHeight()
+                .clickable(role = Role.Button, onClick = selection::start)
+                .wrapContentHeight()
+                .padding(horizontal = 6.dp),
+        )
     }
 }
+
+/** Música's metadata row: compact, yet with Seleccionar's touch area clear of the title bar's button. */
+private val LibraryHeaderHeight = 40.dp
 
 /** Artist · album, or the folder the file is in when the tags have neither. */
 internal fun Track.subtitle(): String =

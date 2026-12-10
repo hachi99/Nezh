@@ -35,6 +35,10 @@ import com.nezhlabs.nezh.library.LibraryNotice
 import com.nezhlabs.nezh.library.LyricsReader
 import com.nezhlabs.nezh.library.MusicLibrary
 import com.nezhlabs.nezh.library.Track
+import com.nezhlabs.nezh.library.favorites.FavoriteResult
+import com.nezhlabs.nezh.library.favorites.FavoriteRow
+import com.nezhlabs.nezh.library.favorites.FavoritesStore
+import com.nezhlabs.nezh.library.favorites.playableFavorites
 import com.nezhlabs.nezh.library.playlist.CoverImage
 import com.nezhlabs.nezh.library.playlist.PlaylistResult
 import com.nezhlabs.nezh.library.playlist.PlaylistStore
@@ -47,6 +51,7 @@ import com.nezhlabs.nezh.playback.playPlaylist
 import com.nezhlabs.nezh.playback.ConnectionStatus
 import com.nezhlabs.nezh.playback.PlayerConnection
 import com.nezhlabs.nezh.playback.technicalInfo
+import com.nezhlabs.nezh.ui.FavoriteActions
 import com.nezhlabs.nezh.ui.NowPlayingSupport
 import com.nezhlabs.nezh.ui.PlayerActions
 import com.nezhlabs.nezh.ui.PlayerScreen
@@ -172,6 +177,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Built once: the song menus read the favorites through it (LocalFavorites).
+                val favoriteActions = remember { favoriteActions(::confirm, ::notify) }
                 val actions = PlayerActions(
                     onPlayPause = playerConnection::playPause,
                     onNext = playerConnection::next,
@@ -205,6 +212,7 @@ class MainActivity : ComponentActivity() {
                     onRemoveFromQueue = { queue, index -> playerConnection.removeFromQueue(queue, index) },
                     onMoveInQueue = { queue, from, to -> playerConnection.moveInQueue(queue, from, to) },
                     onClearUpcoming = { queue -> playerConnection.clearUpcoming(queue) },
+                    onSetSleepTimer = playerConnection::setSleepTimer,
                     onAddFolder = { launchFolderPicker { pickFolder.launch(null) } },
                     onReauthorizeFolder = { folder -> launchFolderPicker { pickFolder.launch(folder.uri) } },
                     onRemoveFolder = { folder ->
@@ -216,6 +224,7 @@ class MainActivity : ComponentActivity() {
                     onSectionVisited = sections::setLastVisited,
                     onPlayMatchesChange = searchSettings::setPlayMatches,
                     playlists = playlistActions(::notify),
+                    favorites = favoriteActions,
                     updates = updateActions,
                 )
                 Scaffold(
@@ -277,6 +286,43 @@ class MainActivity : ComponentActivity() {
     }
 
     private val playlistStore: PlaylistStore get() = (application as NezhApplication).playlists
+    private val favoritesStore: FavoritesStore get() = (application as NezhApplication).favorites
+
+    /**
+     * The favorites actions. Edits run in the application's scope, as playlist edits do; each one is
+     * confirmed ([confirm]: a message and the song) or, if Room refused it, gives one notice.
+     */
+    private fun favoriteActions(confirm: (Int, Track) -> Unit, notify: (String) -> Unit): FavoriteActions {
+        val appScope = (application as NezhApplication).appScope
+        fun edit(track: Track, done: Int, operation: suspend () -> FavoriteResult) {
+            appScope.launch {
+                when (operation()) {
+                    FavoriteResult.FAILED -> notify(getString(R.string.favorites_change_failed))
+                    else -> confirm(done, track)
+                }
+            }
+        }
+        fun play(rows: List<FavoriteRow>, startTrackId: String?, shuffle: Boolean) {
+            lifecycleScope.launch {
+                val queue = playableFavorites(rows, startTrackId)
+                when {
+                    queue.tracks.isEmpty() -> notify(getString(R.string.favorites_nothing_available))
+                    shuffle -> playerConnection.shuffleAll(queue.tracks)
+                    else -> playerConnection.playTracks(queue.tracks, queue.startIndex)
+                }
+                if (queue.tracks.isNotEmpty() && queue.skipped > 0) {
+                    notify(resources.getQuantityString(R.plurals.playlist_skipped, queue.skipped, queue.skipped))
+                }
+            }
+        }
+        return FavoriteActions(
+            observe = favoritesStore::observe,
+            onAdd = { track -> edit(track, R.string.favorites_added) { favoritesStore.add(track) } },
+            onRemove = { track -> edit(track, R.string.favorites_removed) { favoritesStore.remove(track.id) } },
+            onPlay = { rows, startTrackId -> play(rows, startTrackId, shuffle = false) },
+            onShuffle = { rows -> play(rows, startTrackId = null, shuffle = true) },
+        )
+    }
     private val playlistImporter: PlaylistImporter get() = (application as NezhApplication).playlistImporter
 
     /**

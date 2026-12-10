@@ -156,6 +156,8 @@ data class PlaybackUiState(
      * (the opSeq of that edit; 0: none yet). The UI tells the user once per value.
      */
     val refusedEdit: Long = 0,
+    /** The sleep timer as the service has it; null when there is none. */
+    val sleepTimer: SleepTimer? = null,
 ) {
     /**
      * A shuffle change is on its way: [shuffleEnabled] already shows the mode asked for, [queue] is
@@ -250,6 +252,10 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
     private var shownQueueOutdated = false
     /** See [PlaybackUiState.refusedEdit]. */
     private var refusedEdit = 0L
+    /** The service's sleep timer, as it last told it (see [requestSleepTimer]); until then, the one last seen. */
+    private var sleepTimer: SleepTimer? = _state.value.sleepTimer
+    /** The service told a change after this connection asked for the timer: the answer is older. */
+    private var sleepTimerToldSinceAsked = false
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -295,6 +301,10 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
                 }
                 PlaybackService.ACTION_PLAYBACK_STOPPED -> {
                     error = PlaybackErrorReport.fromBundle(args)
+                }
+                PlaybackService.ACTION_SLEEP_TIMER_CHANGED -> {
+                    sleepTimer = sleepTimerOf(args)
+                    sleepTimerToldSinceAsked = true
                 }
                 else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
@@ -361,6 +371,49 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
         }
         publishState(rebuildQueue = true)
         requestCurrentError(connected)
+        requestSleepTimer(connected)
+    }
+
+    /**
+     * A connecting UI asks for the sleep timer once; from then on the service tells every change.
+     * A change told before the answer arrives is newer than the answer, which is then ignored.
+     */
+    private fun requestSleepTimer(connected: MediaController) {
+        sleepTimerToldSinceAsked = false
+        val result = connected.sendCustomCommand(PlaybackService.GET_SLEEP_TIMER_COMMAND, Bundle.EMPTY)
+        result.addListener({
+            if (controller !== connected || sleepTimerToldSinceAsked) return@addListener
+            val sessionResult = try {
+                result.get()
+            } catch (e: ExecutionException) {
+                Log.w(TAG, "Could not read the sleep timer", e)
+                return@addListener
+            } catch (e: CancellationException) {
+                return@addListener
+            }
+            if (sessionResult.resultCode != SessionResult.RESULT_SUCCESS) return@addListener
+            sleepTimer = sleepTimerOf(sessionResult.extras)
+            publishState(rebuildQueue = false)
+        }, ContextCompat.getMainExecutor(appContext))
+    }
+
+    /**
+     * Sets the sleep timer to [choice], replacing the one there is, or switches it off (null). It
+     * shows once the service tells it ([PlaybackUiState.sleepTimer]). Ignored while not connected.
+     */
+    fun setSleepTimer(choice: SleepTimerChoice?) {
+        val c = controller ?: return
+        val result = c.sendCustomCommand(PlaybackService.SET_SLEEP_TIMER_COMMAND, choice.toBundle())
+        result.addListener({
+            val code = try {
+                result.get().resultCode
+            } catch (e: ExecutionException) {
+                SessionError.ERROR_UNKNOWN
+            } catch (e: CancellationException) {
+                return@addListener
+            }
+            if (code != SessionResult.RESULT_SUCCESS) Log.w(TAG, "Sleep timer not set: $code")
+        }, ContextCompat.getMainExecutor(appContext))
     }
 
     /** Reconnecting UIs learn about an error that happened while they were away. */
@@ -786,7 +839,9 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
     private fun publishState(rebuildQueue: Boolean) {
         val c = controller ?: run {
             // Events received before onControllerReady: keep messages, wait for the controller.
-            _state.update { it.copy(skippedCount = skippedCount, lastSkippedTitle = lastSkippedTitle, lastSkipped = lastSkipped, error = error) }
+            _state.update {
+                it.copy(skippedCount = skippedCount, lastSkippedTitle = lastSkippedTitle, lastSkipped = lastSkipped, error = error, sleepTimer = sleepTimer)
+            }
             return
         }
         val count = c.mediaItemCount
@@ -821,6 +876,7 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
             lastSkipped = lastSkipped,
             error = error,
             refusedEdit = refusedEdit,
+            sleepTimer = sleepTimer,
         )
         last.value = _state.value
     }

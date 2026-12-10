@@ -75,6 +75,9 @@ class PlaybackService : MediaSessionService() {
     /** Saves the session and restores the saved one when the service starts. Player thread only. */
     private var sessionKeeper: SessionKeeper? = null
 
+    /** The sleep timer. Player thread only. */
+    private var sleepTimer: SleepTimerKeeper? = null
+
     private val sessionStore: PlaybackSessionStore get() = (application as NezhApplication).playbackSession
 
     /** The queue in the order that plays: queue indices in that order and the current entry's place in it. */
@@ -285,6 +288,71 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
+     * The sleep timer ([SleepTimer]): at most one, set by Nezh's UI, told to every Nezh screen when
+     * it changes. Player thread.
+     *
+     * A timed one is a single delayed task, no polling. The Handler counts uptime, which stops
+     * while the device sleeps; while playing that does not happen (the player holds its wake lock),
+     * and while paused a late task does no harm: the deadline is real time, so whatever runs first
+     * (the task, or playback starting again) finds it due. Due while playing: playback pauses (the
+     * queue, the song and its position stay, and are saved as on any pause). Due while paused: the
+     * timer only goes away, so playing later is not affected.
+     *
+     * End of song: ExoPlayer pauses by itself at the end of the song (pauseAtEndOfMediaItems), so
+     * the next one never starts; the timer goes away then, or when the queue ends.
+     */
+    private inner class SleepTimerKeeper(private val player: ExoPlayer) : Player.Listener {
+        var timer: SleepTimer? = null
+            private set
+
+        private val expire = Runnable { expireIfDue() }
+
+        fun set(choice: SleepTimerChoice?) {
+            replace(choice?.startAt(SystemClock.elapsedRealtime()))
+        }
+
+        @OptIn(UnstableApi::class) // pauseAtEndOfMediaItems
+        private fun replace(next: SleepTimer?) {
+            playerHandler.removeCallbacks(expire)
+            timer = next
+            player.pauseAtEndOfMediaItems = next == SleepTimer.EndOfSong
+            if (next is SleepTimer.At) playerHandler.postDelayed(expire, next.remainingMs(SystemClock.elapsedRealtime()))
+            Log.i(TAG, "Sleep timer: $next")
+            notifyNezhControllers(SLEEP_TIMER_CHANGED_COMMAND, next.toBundle())
+        }
+
+        private fun expireIfDue() {
+            val due = timer as? SleepTimer.At ?: return
+            if (!due.isDue(SystemClock.elapsedRealtime())) {
+                playerHandler.postDelayed(expire, due.remainingMs(SystemClock.elapsedRealtime()))
+                return
+            }
+            if (player.playWhenReady) player.pause()
+            replace(null)
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val current = timer ?: return
+            when {
+                // Played again after the deadline passed while paused (its task was late): it is over.
+                playWhenReady -> if (current is SleepTimer.At && current.isDue(SystemClock.elapsedRealtime())) replace(null)
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && current == SleepTimer.EndOfSong -> replace(null)
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            // The last song ended: there is no next one to keep from starting.
+            if (playbackState == Player.STATE_ENDED && timer == SleepTimer.EndOfSong) replace(null)
+        }
+
+        /** The service is going away: the timer goes with it. */
+        fun stop() {
+            playerHandler.removeCallbacks(expire)
+            timer = null
+        }
+    }
+
+    /**
      * Media3 cannot change the file of a queue item in place: replaceMediaItem adds the new item
      * right after the old one and removes the old one, in one change. Told to play the new item
      * right after the old one, the shuffle order gives it exactly the old one's place. The current
@@ -318,6 +386,7 @@ class PlaybackService : MediaSessionService() {
             player.addListener(PlayNextBlockKeeper(player))
             // After the block keeper: a saved session already has the block as it now is.
             player.addListener(SessionKeeper(player).also { sessionKeeper = it })
+            player.addListener(SleepTimerKeeper(player).also { sleepTimer = it })
             MediaSession.Builder(this, SessionPlayer(player))
                 .setCallback(SessionCallback())
                 .setSessionActivity(createSessionActivity())
@@ -379,6 +448,7 @@ class PlaybackService : MediaSessionService() {
                 onPlayerThread {
                     // Not a save point: the session is saved as it changes (the process may die without this).
                     sessionKeeper?.stop()
+                    sleepTimer?.stop()
                     session.player.release()
                     session.release()
                 }
@@ -437,6 +507,8 @@ class PlaybackService : MediaSessionService() {
                             .add(RELOCATE_ENTRIES_COMMAND)
                             .add(CLEAR_UPCOMING_COMMAND)
                             .add(PLAY_ENTRY_COMMAND)
+                            .add(SET_SLEEP_TIMER_COMMAND)
+                            .add(GET_SLEEP_TIMER_COMMAND)
                             .build()
                     )
                     .setAvailablePlayerCommands(NEZH_PLAYER_COMMANDS)
@@ -465,6 +537,11 @@ class PlaybackService : MediaSessionService() {
                 ACTION_RELOCATE_ENTRIES -> queueCommand { relocateEntries(it, args) }
                 ACTION_CLEAR_UPCOMING -> queueCommand { clearUpcoming(it, args) }
                 ACTION_PLAY_ENTRY -> queueCommand { playEntry(it, args) }
+                ACTION_SET_SLEEP_TIMER -> sleepTimer?.let {
+                    it.set(sleepTimerChoiceOf(args))
+                    SessionResult(SessionResult.RESULT_SUCCESS)
+                } ?: SessionResult(SessionError.ERROR_UNKNOWN)
+                ACTION_GET_SLEEP_TIMER -> SessionResult(SessionResult.RESULT_SUCCESS, sleepTimer?.timer.toBundle())
                 else -> SessionResult(SessionError.ERROR_NOT_SUPPORTED)
             }
             return Futures.immediateFuture(result)
@@ -925,6 +1002,9 @@ class PlaybackService : MediaSessionService() {
         /** RELOCATE_ENTRIES: the new file of each entry in EXTRA_ENTRY_IDS, in the same order. */
         internal const val EXTRA_URIS = "uris"
         internal const val ACTION_PLAY_ENTRY = "com.nezhlabs.nezh.PLAY_ENTRY"
+        internal const val ACTION_SET_SLEEP_TIMER = "com.nezhlabs.nezh.SET_SLEEP_TIMER"
+        internal const val ACTION_GET_SLEEP_TIMER = "com.nezhlabs.nezh.GET_SLEEP_TIMER"
+        internal const val ACTION_SLEEP_TIMER_CHANGED = "com.nezhlabs.nezh.SLEEP_TIMER_CHANGED"
         /** The entry a command is about (MOVE_ENTRY, PLAY_ENTRY). */
         internal const val EXTRA_COMMAND_ENTRY_ID = "entryId"
         /** The entries REMOVE_ENTRY removes. */
@@ -962,6 +1042,12 @@ class PlaybackService : MediaSessionService() {
         internal val CLEAR_UPCOMING_COMMAND = SessionCommand(ACTION_CLEAR_UPCOMING, Bundle.EMPTY)
         internal val RELOCATE_ENTRIES_COMMAND = SessionCommand(ACTION_RELOCATE_ENTRIES, Bundle.EMPTY)
         internal val PLAY_ENTRY_COMMAND = SessionCommand(ACTION_PLAY_ENTRY, Bundle.EMPTY)
+        /** Nezh UI → session: sets, replaces or switches off the sleep timer (a SleepTimerChoice bundle). */
+        internal val SET_SLEEP_TIMER_COMMAND = SessionCommand(ACTION_SET_SLEEP_TIMER, Bundle.EMPTY)
+        /** Nezh UI → session: returns the sleep timer (a SleepTimer bundle), for a screen that connects. */
+        internal val GET_SLEEP_TIMER_COMMAND = SessionCommand(ACTION_GET_SLEEP_TIMER, Bundle.EMPTY)
+        /** Session → Nezh UI: the sleep timer changed (set, replaced, switched off, or done). */
+        internal val SLEEP_TIMER_CHANGED_COMMAND = SessionCommand(ACTION_SLEEP_TIMER_CHANGED, Bundle.EMPTY)
 
         /**
          * What external controllers (system UI, lock screen, Bluetooth, cars, other apps) may do:

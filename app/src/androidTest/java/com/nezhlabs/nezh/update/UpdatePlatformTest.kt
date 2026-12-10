@@ -79,14 +79,17 @@ class UpdatePlatformTest {
         val own = File(context.applicationInfo.sourceDir).copyTo(File(scratch, "own.apk"))
         val facts = inspector.facts(own)!!
         val installed = installedApp(context)
-        assertEquals("com.nezhlabs.nezh", facts.packageName)
+        assertEquals("com.nezhlabs.nezh.debug", facts.packageName)
         assertEquals(installed.versionName, facts.versionName)
         assertEquals(installed.versionCode, facts.versionCode)
         assertEquals(1, facts.signerSha256.size)
         assertTrue(facts.signerSha256.single().matches(Regex("[0-9a-f]{64}")))
-        // Debug build: not the release certificate, so never an update.
+        // Debug build: another app (the .debug suffix) and not the release certificate, so never an
+        // update, for either reason.
+        val version = Version.parse(facts.versionName!!)!!
+        assertEquals(UpdateProblem.WRONG_PACKAGE, checkApk(facts, version, installedVersionCode = 0))
         assertNotEquals(RELEASE_CERTIFICATE_SHA256, facts.signerSha256.single())
-        assertEquals(UpdateProblem.WRONG_CERTIFICATE, checkApk(facts, Version.parse(facts.versionName!!)!!, installedVersionCode = 0))
+        assertEquals(UpdateProblem.WRONG_CERTIFICATE, checkApk(facts.copy(packageName = UPDATE_PACKAGE), version, installedVersionCode = 0))
     }
 
     @Test

@@ -116,8 +116,9 @@ data class PlaylistActions(
 )
 
 /**
- * The Playlists section: the list, or the page of the playlist opened from it ([backEnabled] false
- * while Now Playing covers it: Back is then Now Playing's).
+ * The Playlists section: the list (with «Favorites» at its top), or the page of the playlist or of
+ * the favorites opened from it ([backEnabled] false while Now Playing covers it: Back is then Now
+ * Playing's). The favorites come from the main screen (LocalFavorites).
  */
 @Composable
 internal fun PlaylistsSection(
@@ -131,10 +132,13 @@ internal fun PlaylistsSection(
     modifier: Modifier = Modifier,
 ) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    var favoritesOpen by rememberSaveable { mutableStateOf(false) }
+    val favorites = LocalFavorites.current
     // The open playlist once the list has shown it: a playlist just created is opened before the
     // list includes it, so missing means deleted only after it was seen.
     var seenId by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = backEnabled && openId != null) { openId = null }
+    BackHandler(enabled = backEnabled && favoritesOpen) { favoritesOpen = false }
     // The store's flows: collected while this section is shown, not recreated by recompositions.
     val playlists by remember { actions.observePlaylists() }.collectAsState(initial = null)
     val open = openId?.let { id -> playlists?.firstOrNull { it.id == id } }
@@ -143,11 +147,18 @@ internal fun PlaylistsSection(
     val startImport = actions.importer?.let { importer -> rememberPlaylistImport(importer, onOpen = { openId = it }) }
     Box(modifier) {
         when {
+            favoritesOpen && favorites != null -> FavoritesPage(
+                favorites, library, currentMediaId, onPlayNext, onAddToQueue, onAddToPlaylist,
+                onUnavailable = actions.onUnavailable,
+                onBack = { favoritesOpen = false },
+            )
+            // Until the favorites are read again (after a recreation): the list waits.
+            favoritesOpen -> Unit
             open != null -> PlaylistPage(open, library, currentMediaId, backEnabled, actions, onPlayNext, onAddToQueue, onAddToPlaylist, onBack = { openId = null })
             // Deleted meanwhile: back to the list (or, just created or still loading, wait for it).
             openId != null -> if (playlists != null && seenId == openId) LaunchedEffect(openId) { openId = null }
             // «Nueva playlist» at once; the playlists (and «none yet») once read.
-            else -> PlaylistList(playlists, actions, onImport = startImport, onOpen = { openId = it })
+            else -> PlaylistList(playlists, actions, onImport = startImport, favoriteCount = favorites?.list?.size, onOpenFavorites = { favoritesOpen = true }, onOpen = { openId = it })
         }
     }
 }
@@ -155,11 +166,19 @@ internal fun PlaylistsSection(
 // --- The list -----------------------------------------------------------------------------------
 
 /**
- * The playlists in their order (null: not read yet), after «Nueva playlist». That offers an empty
- * playlist (named here) or, when [onImport] is given, importing one from a file.
+ * «Favorites» ([favoriteCount] songs, null: not read yet), then the playlists in their order (null:
+ * not read yet), after «Nueva playlist». That offers an empty playlist (named here) or, when
+ * [onImport] is given, importing one from a file.
  */
 @Composable
-private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistActions, onImport: (() -> Unit)?, onOpen: (String) -> Unit) {
+private fun PlaylistList(
+    loaded: List<PlaylistSummary>?,
+    actions: PlaylistActions,
+    onImport: (() -> Unit)?,
+    favoriteCount: Int?,
+    onOpenFavorites: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
     val playlists = loaded.orEmpty()
     val separator = MaterialTheme.colorScheme.outlineVariant
     // The dialogs that take text survive a recreation (a rotation), with what was typed; renaming
@@ -187,8 +206,14 @@ private fun PlaylistList(loaded: List<PlaylistSummary>?, actions: PlaylistAction
     // measured before its rows exist: a position brought back by a recreation (a rotation) would be
     // clamped to that one row and lost.
     if (loaded == null) {
-        ActionRow(stringResource(R.string.playlists_new), separator, onClick = newPlaylist)
+        Column {
+            FavoritesRow(favoriteCount, separator, onClick = onOpenFavorites)
+            ActionRow(stringResource(R.string.playlists_new), separator, onClick = newPlaylist)
+        }
     } else LazyColumn(state = listState, userScrollEnabled = !reorder.dragging, modifier = Modifier.fillMaxSize().then(reorder.gestures)) {
+        item(key = "favorites", contentType = "action") {
+            FavoritesRow(favoriteCount, separator, onClick = onOpenFavorites)
+        }
         item(key = "new", contentType = "action") {
             ActionRow(stringResource(R.string.playlists_new), separator, onClick = newPlaylist)
         }

@@ -48,7 +48,8 @@ class SessionInstallerTest {
     private val apkSha = sha256Of(apk)
     private val lastUpdate = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
 
-    private fun sessions() = SessionInstaller(context, prefsName) { Intent(action).setPackage(it.packageName) }
+    // The APK written is this debug build itself (com.nezhlabs.nezh.debug), so the session names it.
+    private fun sessions() = SessionInstaller(context, prefsName, appPackage = context.packageName) { Intent(action).setPackage(it.packageName) }
 
     @Before
     fun setUp() {
@@ -88,7 +89,7 @@ class SessionInstallerTest {
         val info = installer.getSessionInfo(id)!!
         if (Build.VERSION.SDK_INT >= 29) assertTrue("committed", info.isCommitted)
         if (Build.VERSION.SDK_INT >= 26) assertTrue("sealed", info.isSealed)
-        assertEquals(UPDATE_PACKAGE, info.appPackageName)
+        assertEquals(context.packageName, info.appPackageName)
 
         // Android's answer, with the confirmation screen it wants shown: the PendingIntent was
         // explicit (delivered) and mutable (status and screen were added to it).

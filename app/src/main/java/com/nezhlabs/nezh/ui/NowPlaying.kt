@@ -220,9 +220,11 @@ internal fun NowPlayingScreen(
                     onRemove = actions.onRemoveFromQueue,
                     onMove = actions.onMoveInQueue,
                     onClearUpcoming = actions.onClearUpcoming,
+                    onSetSleepTimer = actions.onSetSleepTimer,
                 ),
                 modifier = Modifier.fillMaxWidth().fillMaxSize(),
                 shuffleChanging = playback.shuffleChanging,
+                sleepTimer = playback.sleepTimer,
             )
         },
         containerColor = MaterialTheme.colorScheme.background,

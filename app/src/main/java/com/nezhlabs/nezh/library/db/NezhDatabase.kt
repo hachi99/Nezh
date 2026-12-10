@@ -15,14 +15,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * keep their album artist, genre, year, and track and disc numbers. Since version 4 it keeps the
  * user's playlists, since version 5 a playlist's description and cover file, and since version 6
  * playlist entries without a track (imported songs not in the library) and their source file name.
+ * Since version 7 it keeps the user's favorite songs.
  */
 @Database(
     entities = [
         FolderEntity::class, TrackEntity::class, FolderTrackEntity::class, ArtworkEntity::class,
         PlaybackSessionEntity::class, PlaybackQueueEntryEntity::class,
         PlaylistEntity::class, PlaylistEntryEntity::class,
+        FavoriteEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class NezhDatabase : RoomDatabase() {
@@ -31,6 +33,7 @@ abstract class NezhDatabase : RoomDatabase() {
     abstract fun artworkDao(): ArtworkDao
     abstract fun playbackSessionDao(): PlaybackSessionDao
     abstract fun playlistDao(): PlaylistDao
+    abstract fun favoriteDao(): FavoriteDao
 
     companion object {
         const val NAME = "nezh-library.db"
@@ -41,7 +44,7 @@ abstract class NezhDatabase : RoomDatabase() {
             } else {
                 Room.databaseBuilder(context.applicationContext, NezhDatabase::class.java, name)
             }
-            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+            return builder.addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
         }
 
         /**
@@ -143,6 +146,20 @@ abstract class NezhDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS `index_playlist_entries_playlistId_position` ON `playlist_entries` (`playlistId`, `position`)"
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_entries_trackId` ON `playlist_entries` (`trackId`)")
+            }
+        }
+
+        /**
+         * Version 7 adds the favorites table, empty; nothing else is touched. The SQL is the one Room
+         * exported for version 7 (schemas/7.json), so the migrated database validates.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorites` (`trackId` TEXT NOT NULL, `titleSnapshot` TEXT NOT NULL, " +
+                        "`artistSnapshot` TEXT, `albumSnapshot` TEXT, `albumOwnerSnapshot` TEXT, `addedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`trackId`))"
+                )
             }
         }
     }
