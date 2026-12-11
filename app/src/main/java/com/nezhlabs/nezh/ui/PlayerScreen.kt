@@ -163,6 +163,16 @@ fun PlayerScreen(
     // looked up in the library again.
     // Replaced whole, never changed in place; an ArrayList, which the saved state can hold.
     var addingIds by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    // Now Playing's «Ir al álbum» / «Ir al artista»: the page that section opens on top of its own
+    // pages (once), while Now Playing closes. A hidden section is reached as Más opens it.
+    var pendingPage by rememberSaveable { mutableStateOf<Pair<Section, CollectionPage>?>(null) }
+    val goTo: (Section, CollectionPage) -> Unit = { section, page ->
+        destination = if (layout.isVisible(section)) Destination.InBar(section) else Destination.FromMore(MorePage.HiddenSection(section))
+        pendingPage = section to page
+        nowPlayingOpen = false
+    }
+    val pageFor = { section: Section -> pendingPage?.takeIf { it.first == section }?.second }
+    val pageOpened = { pendingPage = null }
     val onAddToPlaylist: (List<Track>) -> Unit = { tracks -> addingIds = tracks.mapTo(ArrayList()) { it.id } }
     // Read once Room has them, and kept while this screen is shown: the song menus show them all.
     val favoriteActions = actions.favorites
@@ -193,11 +203,11 @@ fun PlayerScreen(
                     CompositionLocalProvider(LocalFavorites provides favorites) {
                         savedStates.SaveableStateProvider(destination.stateKey) {
                             when (val shown = destination) {
-                                is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {
+                                is Destination.InBar -> SectionContent(shown.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist, pageFor(shown.section), pageOpened) {
                                     destination = Destination.FromMore(it)
                                 }
                                 is Destination.FromMore -> when (val page = shown.page) {
-                                    is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist) {}
+                                    is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist, pageFor(page.section), pageOpened) {}
                                     MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
                                     MorePage.Folders -> FoldersTab(
                                         library = library,
@@ -230,6 +240,9 @@ fun PlayerScreen(
                 support = nowPlayingSupport,
                 onClose = { nowPlayingOpen = false },
                 modifier = Modifier.fillMaxSize(),
+                favorites = favorites,
+                onAddToPlaylist = onAddToPlaylist,
+                onGoTo = goTo,
             )
         }
     }
@@ -265,6 +278,9 @@ private fun SectionContent(
     /** False while Now Playing covers the section: Back is then Now Playing's. */
     backEnabled: Boolean,
     onAddToPlaylist: (List<Track>) -> Unit,
+    /** A page to open in a collection section (from Now Playing), and how it says it did. */
+    openPage: CollectionPage?,
+    onPageOpened: () -> Unit,
     onOpenFromMore: (MorePage) -> Unit,
 ) {
     when (section) {
@@ -304,6 +320,8 @@ private fun SectionContent(
             onAddToQueue = actions.onAddToQueue,
             onAddToPlaylist = onAddToPlaylist,
             modifier = Modifier.fillMaxSize(),
+            openPage = openPage,
+            onPageOpened = onPageOpened,
         )
         Section.PLAYLISTS -> PlaylistsSection(
             library = library,

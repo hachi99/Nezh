@@ -122,7 +122,7 @@ class NowPlayingLandscapeTest {
 
     /** What sits beside the cover: the header's buttons, the position and the whole transport. */
     private val controls = listOf(
-        R.string.action_back_to_library, R.string.action_technical_info, R.string.seek_description,
+        R.string.action_back_to_library, R.string.now_playing_options, R.string.seek_description,
         R.string.action_shuffle, R.string.action_previous, R.string.action_pause, R.string.action_next, R.string.action_repeat,
     )
 
@@ -229,7 +229,8 @@ class NowPlayingLandscapeTest {
     @Test
     fun theTechnicalInformationCanBeReadWholeInLandscape() {
         show()
-        compose.onNodeWithContentDescription(uiText(R.string.action_technical_info)).performClick()
+        compose.onNodeWithContentDescription(uiText(R.string.now_playing_options)).performClick()
+        compose.onNodeWithText(uiText(R.string.action_technical_info)).performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("44.1 kHz")).fetchSemanticsNodes().isNotEmpty() }
         // As a user does: the sheet opens half way; a swipe up opens it whole.
         compose.onNodeWithText(uiText(R.string.action_technical_info)).performTouchInput { swipe(center, Offset(center.x, center.y - 800f), durationMillis = 300) }

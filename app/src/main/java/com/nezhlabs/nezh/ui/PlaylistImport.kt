@@ -165,11 +165,11 @@ private fun ImportDialogs(step: ImportStep, importer: PlaylistImporter) {
 
 /** A progress popup: Back or «Cancelar» cancel it when it can be ([onCancel]); a touch outside does nothing. */
 @Composable
-private fun ProgressDialog(text: Int, onCancel: (() -> Unit)?) {
+internal fun ProgressDialog(text: Int, onCancel: (() -> Unit)?, title: Int = R.string.playlists_import) {
     AlertDialog(
         onDismissRequest = { onCancel?.invoke() },
         properties = DialogProperties(dismissOnBackPress = onCancel != null, dismissOnClickOutside = false),
-        title = { Text(stringResource(R.string.playlists_import)) },
+        title = { Text(stringResource(title)) },
         text = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 CircularProgressIndicator(Modifier.size(24.dp))

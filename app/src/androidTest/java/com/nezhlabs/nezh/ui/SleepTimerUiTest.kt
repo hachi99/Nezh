@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,6 +20,9 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nezhlabs.nezh.R
+import com.nezhlabs.nezh.library.LibraryState
+import com.nezhlabs.nezh.playback.ConnectionStatus
+import com.nezhlabs.nezh.playback.PlaybackUiState
 import com.nezhlabs.nezh.playback.QueueItem
 import com.nezhlabs.nezh.playback.QueueSnapshot
 import com.nezhlabs.nezh.playback.SleepTimer
@@ -28,7 +33,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The queue's sleep timer button and its dialog: nothing changes until «Accept». */
+/**
+ * The sleep timer from Now Playing's ⋮ menu, and its dialog: nothing changes until «Accept». The
+ * queue no longer has a button of its own.
+ */
 @RunWith(AndroidJUnit4::class)
 class SleepTimerUiTest {
 
@@ -44,12 +52,19 @@ class SleepTimerUiTest {
         timer = initial
         compose.setContent {
             NezhTheme {
-                QueueTab(
-                    queue = queue,
-                    currentIndex = 0,
-                    trackInfo = { null },
-                    actions = QueueActions(onSetSleepTimer = { sent += it }),
-                    sleepTimer = timer,
+                NowPlayingScreen(
+                    playback = PlaybackUiState(
+                        connection = ConnectionStatus.CONNECTED,
+                        queue = queue,
+                        currentIndex = 0,
+                        currentMediaId = "id1",
+                        currentTitle = "Song 1",
+                        sleepTimer = timer,
+                    ),
+                    library = LibraryState(loaded = true),
+                    actions = PlayerActions(onSetSleepTimer = { sent += it }),
+                    support = NowPlayingSupport(),
+                    onClose = {},
                 )
             }
         }
@@ -57,9 +72,20 @@ class SleepTimerUiTest {
 
     private fun minutes(n: Int) = resources.getQuantityString(R.plurals.sleep_timer_minutes, n, n)
 
-    private fun open() {
-        compose.onNodeWithContentDescription(uiText(R.string.sleep_timer)).performClick()
+    private fun menu() {
+        compose.onNodeWithContentDescription(uiText(R.string.now_playing_options)).performClick()
         compose.waitForIdle()
+    }
+
+    private fun timerOption() = compose.onNode(hasText(uiText(R.string.sleep_timer)) and hasClickAction())
+
+    /** The dialog opens once the menu has slid away. */
+    private fun waitForDialog() = compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun open() {
+        menu()
+        timerOption().performClick()
+        waitForDialog()
     }
 
     private fun accept() = compose.onNodeWithText(uiText(R.string.action_accept))
@@ -98,11 +124,14 @@ class SleepTimerUiTest {
 
     @Test
     fun anActiveTimerShowsTheTimeLeftAndCanBeReplacedOrTurnedOff() {
-        show(SleepTimer.At(SystemClock.elapsedRealtime() + 12 * 60_000L + 30_500))
-        compose.onNodeWithContentDescription(uiText(R.string.sleep_timer))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, uiText(R.string.sleep_timer_on)))
-        open()
-        compose.onNodeWithText(uiText(R.string.sleep_timer_pauses_in, "12:3"), substring = true, useUnmergedTree = true).assertExists()
+        show(SleepTimer.At(SystemClock.elapsedRealtime() + 12 * 60_000L + 58_500))
+        menu()
+        // The menu says it is on, and what it will do, before the dialog is opened.
+        timerOption().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, uiText(R.string.sleep_timer_on)))
+        compose.onNodeWithText(uiText(R.string.sleep_timer_pauses_in, "12:5"), substring = true).assertExists()
+        timerOption().performClick()
+        waitForDialog()
+        compose.onNodeWithText(uiText(R.string.sleep_timer_pauses_in, "12:5"), substring = true, useUnmergedTree = true).assertExists()
 
         compose.onNodeWithText(minutes(15)).performClick()
         accept().performClick()
@@ -110,6 +139,14 @@ class SleepTimerUiTest {
         compose.onNodeWithText(uiText(R.string.sleep_timer_turn_off)).performClick()
         accept().performClick()
         assertEquals(listOf(SleepTimerChoice.After(15 * 60_000L), null), sent)
+    }
+
+    @Test
+    fun theQueueHasNoTimerButtonAnyMore() {
+        show()
+        compose.onNodeWithText(uiText(R.string.queue_now_playing)).assertExists()
+        compose.onNodeWithContentDescription(uiText(R.string.sleep_timer)).assertDoesNotExist()
+        compose.onNode(hasText(uiText(R.string.sleep_timer))).assertDoesNotExist()
     }
 
     @Test

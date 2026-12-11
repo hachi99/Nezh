@@ -46,6 +46,9 @@ import com.nezhlabs.nezh.library.playlist.imports.ImportNotice
 import com.nezhlabs.nezh.library.playlist.imports.ImportRejection
 import com.nezhlabs.nezh.library.playlist.imports.MAX_IMPORT_BYTES
 import com.nezhlabs.nezh.library.playlist.imports.MAX_IMPORT_ENTRIES
+import com.nezhlabs.nezh.library.playlist.exports.BackupRejection
+import com.nezhlabs.nezh.library.playlist.exports.ExportNotice
+import com.nezhlabs.nezh.library.playlist.exports.RestoreNotice
 import com.nezhlabs.nezh.library.playlist.imports.PlaylistImporter
 import com.nezhlabs.nezh.playback.playPlaylist
 import com.nezhlabs.nezh.playback.ConnectionStatus
@@ -159,6 +162,26 @@ class MainActivity : ComponentActivity() {
                     if (importNoticeText != null) {
                         playlistImporter.dismissNotice()
                         notify(importNoticeText)
+                    }
+                }
+
+                val exporter = (application as NezhApplication).playlistExporter
+                val exportNotice by exporter.notice.collectAsState()
+                val exportNoticeText = exportNotice?.let { exportNoticeText(it) }
+                LaunchedEffect(exportNotice) {
+                    if (exportNoticeText != null) {
+                        exporter.dismissNotice()
+                        notify(exportNoticeText)
+                    }
+                }
+
+                val restorer = (application as NezhApplication).playlistRestorer
+                val restoreNotice by restorer.notice.collectAsState()
+                val restoreNoticeText = restoreNotice?.let { restoreNoticeText(it) }
+                LaunchedEffect(restoreNotice) {
+                    if (restoreNoticeText != null) {
+                        restorer.dismissNotice()
+                        notify(restoreNoticeText)
                     }
                 }
 
@@ -382,6 +405,8 @@ class MainActivity : ComponentActivity() {
             onRemoveCover = { id -> edit({ playlistStore.setCover(id, null) }) },
             coverUri = { file -> Uri.fromFile(playlistStore.coverFile(file)).toString() },
             importer = playlistImporter,
+            exporter = (application as NezhApplication).playlistExporter,
+            restorer = (application as NezhApplication).playlistRestorer,
         )
     }
 
@@ -527,6 +552,28 @@ private fun noticeText(notice: LibraryNotice): String = when (notice) {
     is LibraryNotice.PermissionsLost ->
         pluralStringResource(R.plurals.notice_permissions_lost, notice.count, notice.count)
     LibraryNotice.SaveFailed -> stringResource(R.string.notice_save_failed)
+}
+
+@Composable
+private fun restoreNoticeText(notice: RestoreNotice): String = when (notice) {
+    RestoreNotice.Restored -> stringResource(R.string.restore_done)
+    RestoreNotice.RestoredAsCopy -> stringResource(R.string.restore_done_copy)
+    RestoreNotice.Cancelled -> stringResource(R.string.restore_cancelled)
+    RestoreNotice.Unreadable -> stringResource(R.string.import_unreadable_file)
+    RestoreNotice.Failed -> stringResource(R.string.restore_failed)
+    is RestoreNotice.Rejected -> when (notice.reason) {
+        BackupRejection.INVALID -> stringResource(R.string.restore_invalid)
+        BackupRejection.UNSUPPORTED_VERSION -> stringResource(R.string.restore_newer_version)
+        BackupRejection.TOO_LARGE -> stringResource(R.string.restore_too_large)
+    }
+}
+
+@Composable
+private fun exportNoticeText(notice: ExportNotice): String = when (notice) {
+    ExportNotice.Saved -> stringResource(R.string.export_saved)
+    ExportNotice.SavedWithoutCover -> stringResource(R.string.export_saved_without_cover)
+    ExportNotice.Cancelled -> stringResource(R.string.export_cancelled)
+    ExportNotice.Failed -> stringResource(R.string.export_failed)
 }
 
 @Composable

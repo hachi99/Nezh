@@ -1,7 +1,12 @@
 package com.nezhlabs.nezh.ui
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -41,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -68,6 +74,9 @@ import com.nezhlabs.nezh.library.Track
 import com.nezhlabs.nezh.library.db.PlaylistEntryEntity
 import com.nezhlabs.nezh.library.db.PlaylistSummary
 import com.nezhlabs.nezh.library.playlist.MAX_DESCRIPTION_LENGTH
+import com.nezhlabs.nezh.library.playlist.exports.ExportFormat
+import com.nezhlabs.nezh.library.playlist.exports.PlaylistExporter
+import com.nezhlabs.nezh.library.playlist.exports.PlaylistRestorer
 import com.nezhlabs.nezh.library.playlist.imports.PlaylistImporter
 import com.nezhlabs.nezh.library.playlist.limitDescription
 import kotlinx.coroutines.flow.Flow
@@ -113,6 +122,10 @@ data class PlaylistActions(
     val coverUri: (coverFile: String) -> String? = { null },
     /** «Importar playlist» (app-wide, see PlaylistImport); null: not offered. */
     val importer: PlaylistImporter? = null,
+    /** «Exportar» in each playlist's menu (app-wide, see PlaylistExporter); null: not offered. */
+    val exporter: PlaylistExporter? = null,
+    /** «Nueva playlist» › restore a `.nezhplaylist` backup (app-wide, see PlaylistRestorer); null: not offered. */
+    val restorer: PlaylistRestorer? = null,
 )
 
 /**
@@ -145,6 +158,8 @@ internal fun PlaylistsSection(
     if (open != null) seenId = open.id
     // An imported playlist is opened like a new one, even if the Activity was recreated meanwhile.
     val startImport = actions.importer?.let { importer -> rememberPlaylistImport(importer, onOpen = { openId = it }) }
+    // So is a restored one.
+    val startRestore = actions.restorer?.let { restorer -> rememberPlaylistRestore(restorer, onOpen = { openId = it }) }
     Box(modifier) {
         when {
             favoritesOpen && favorites != null -> FavoritesPage(
@@ -158,7 +173,7 @@ internal fun PlaylistsSection(
             // Deleted meanwhile: back to the list (or, just created or still loading, wait for it).
             openId != null -> if (playlists != null && seenId == openId) LaunchedEffect(openId) { openId = null }
             // «Nueva playlist» at once; the playlists (and «none yet») once read.
-            else -> PlaylistList(playlists, actions, onImport = startImport, favoriteCount = favorites?.list?.size, onOpenFavorites = { favoritesOpen = true }, onOpen = { openId = it })
+            else -> PlaylistList(playlists, actions, onImport = startImport, onRestore = startRestore, favoriteCount = favorites?.list?.size, onOpenFavorites = { favoritesOpen = true }, onOpen = { openId = it })
         }
     }
 }
@@ -175,6 +190,7 @@ private fun PlaylistList(
     loaded: List<PlaylistSummary>?,
     actions: PlaylistActions,
     onImport: (() -> Unit)?,
+    onRestore: (() -> Unit)?,
     favoriteCount: Int?,
     onOpenFavorites: () -> Unit,
     onOpen: (String) -> Unit,
@@ -190,6 +206,11 @@ private fun PlaylistList(
     // Gone meanwhile (deleted elsewhere): nothing to rename.
     LaunchedEffect(loaded, renamingId) { if (loaded != null && renamingId != null && renaming == null) renamingId = null }
     var deleting by remember { mutableStateOf<PlaylistSummary?>(null) }
+    // The format chooser survives a recreation, as the other dialogs do; gone meanwhile: nothing to export.
+    var exportingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val exporting = exportingId?.let { id -> playlists.firstOrNull { it.id == id } }
+    LaunchedEffect(loaded, exportingId) { if (loaded != null && exportingId != null && exporting == null) exportingId = null }
+    actions.exporter?.let { ExportLaunchers(it) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     // The order shown: the saved one, with a move just made applied until the saved one catches up
     // (or back to the saved one if the move is rejected: then nothing changes in Room).
@@ -201,7 +222,7 @@ private fun PlaylistList(
         shown = moved
         actions.onMovePlaylist(moved[to].id, moved.getOrNull(to - 1)?.id) { shown = saved }
     }
-    val newPlaylist = { if (onImport != null) choosing = true else creating = true }
+    val newPlaylist = { if (onImport != null || onRestore != null) choosing = true else creating = true }
     // Until Room has read the playlists, «Nueva playlist» alone, outside the list. The list is not
     // measured before its rows exist: a position brought back by a recreation (a rotation) would be
     // clamped to that one row and lost.
@@ -233,6 +254,7 @@ private fun PlaylistList(
                         MenuItem(R.string.action_play) { actions.onPlay(playlist.id, null) }
                         MenuItem(R.string.collection_shuffle_all) { actions.onShuffle(playlist.id) }
                         MenuItem(R.string.action_rename) { renamingId = playlist.id }
+                        if (actions.exporter != null) MenuItem(R.string.action_export) { exportingId = playlist.id }
                         MenuItem(R.string.action_delete) { deleting = playlist }
                     }
                 },
@@ -240,10 +262,11 @@ private fun PlaylistList(
         }
     }
 
-    if (choosing && onImport != null) {
+    if (choosing && (onImport != null || onRestore != null)) {
         NewPlaylistDialog(
             onEmpty = { choosing = false; creating = true },
-            onImport = { choosing = false; onImport() },
+            onImport = onImport?.let { { choosing = false; it() } },
+            onRestore = onRestore?.let { { choosing = false; it() } },
             onDismiss = { choosing = false },
         )
     }
@@ -257,6 +280,13 @@ private fun PlaylistList(
         NameDialog(R.string.playlist_rename_title, R.string.action_save, initial = playlist.name, onDismiss = { renamingId = null }) { name ->
             renamingId = null
             actions.onRename(playlist.id, name)
+        }
+    }
+    if (exporting != null && actions.exporter != null) {
+        val fallback = stringResource(R.string.export_file_name_fallback)
+        ExportDialog(exporting.name, onDismiss = { exportingId = null }) { format ->
+            exportingId = null
+            actions.exporter.start(exporting.id, exporting.name, format, fallback)
         }
     }
     deleting?.let { playlist ->
@@ -509,7 +539,7 @@ internal fun AddToPlaylistDialog(tracks: List<Track>, actions: PlaylistActions, 
 
 /** «Nueva playlist»: an empty one ([onEmpty], named next) or one imported from a file ([onImport], named in its preview). */
 @Composable
-private fun NewPlaylistDialog(onEmpty: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit) {
+private fun NewPlaylistDialog(onEmpty: () -> Unit, onImport: (() -> Unit)?, onRestore: (() -> Unit)?, onDismiss: () -> Unit) {
     val separator = MaterialTheme.colorScheme.outlineVariant
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -517,12 +547,84 @@ private fun NewPlaylistDialog(onEmpty: () -> Unit, onImport: () -> Unit, onDismi
         text = {
             Column {
                 ActionRow(stringResource(R.string.playlist_new_empty), separator, stringResource(R.string.playlist_new_empty_hint), onEmpty)
-                ActionRow(stringResource(R.string.playlist_new_import), separator, stringResource(R.string.playlist_new_import_hint), onImport)
+                onImport?.let { ActionRow(stringResource(R.string.playlist_new_import), separator, stringResource(R.string.playlist_new_import_hint), it) }
+                onRestore?.let { ActionRow(stringResource(R.string.playlist_new_restore), separator, stringResource(R.string.playlist_new_restore_hint), it) }
             }
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
+}
+
+/** «Exportar»: the two formats, each with what it keeps. */
+@Composable
+private fun ExportDialog(name: String, onDismiss: () -> Unit, onChoose: (ExportFormat) -> Unit) {
+    val separator = MaterialTheme.colorScheme.outlineVariant
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.export_title, name)) },
+        text = {
+            Column {
+                ActionRow(stringResource(R.string.export_m3u8), separator, stringResource(R.string.export_m3u8_hint)) { onChoose(ExportFormat.M3U8) }
+                ActionRow(stringResource(R.string.export_backup), separator, stringResource(R.string.export_backup_hint)) { onChoose(ExportFormat.BACKUP) }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/**
+ * The system's «Save as» for the pending export, opened once: a rotation while it shows opens nothing
+ * again, and its answer reaches [exporter] through the launcher registered again.
+ */
+@Composable
+private fun ExportLaunchers(exporter: PlaylistExporter) {
+    val m3u8 = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.M3U8.mimeType)) { exporter.save(it) }
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.BACKUP.mimeType)) { exporter.save(it) }
+    val pending by exporter.pending.collectAsState()
+    LaunchedEffect(pending) {
+        val export = pending ?: return@LaunchedEffect
+        if (export.requested) return@LaunchedEffect
+        exporter.requested()
+        try {
+            (if (export.format == ExportFormat.M3U8) m3u8 else backup).launch(export.fileName)
+        } catch (e: ActivityNotFoundException) {
+            Log.e("PlaylistExport", "No app to save the export", e)
+            exporter.save(null)
+        }
+    }
+}
+
+/**
+ * «Restaurar un respaldo Nezh»: the system's document picker (any type: providers report it
+ * inconsistently; the restorer checks the extension and the contents), a progress dialog while it
+ * runs, and the restored playlist opened ([onOpen]), even after a recreation. Returns what starts it.
+ */
+@Composable
+private fun rememberPlaylistRestore(restorer: PlaylistRestorer, onOpen: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restorer.restore(uri) }
+    val busy by restorer.busy.collectAsState()
+    val toOpen by restorer.pendingOpen.collectAsState()
+    val open by rememberUpdatedState(onOpen)
+    LaunchedEffect(toOpen) {
+        toOpen?.let { id ->
+            open(id)
+            restorer.opened(id)
+        }
+    }
+    if (busy) ProgressDialog(R.string.restore_in_progress, onCancel = null, title = R.string.playlist_new_restore)
+    return {
+        if (!busy) {
+            try {
+                pick.launch(arrayOf("*/*"))
+            } catch (e: ActivityNotFoundException) {
+                Log.e("PlaylistRestore", "No document picker available", e)
+                Toast.makeText(context, R.string.error_picker_unavailable, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 }
 
 /** A name for a playlist: never blank (the action is disabled until there is one). */

@@ -12,8 +12,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -28,12 +26,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.nezhlabs.nezh.R
 import com.nezhlabs.nezh.playback.SleepTimer
@@ -56,36 +51,6 @@ internal enum class SleepTimerOption(val minutes: Int?) {
         minutes != null -> SleepTimerChoice.After(minutes * 60_000L)
         this == END_OF_SONG -> SleepTimerChoice.EndOfSong
         else -> null
-    }
-}
-
-/**
- * The queue's sleep timer button, and the dialog it opens. The icon takes the accent color while a
- * timer is on. Opening or dismissing the dialog never touches the timer.
- */
-@Composable
-internal fun SleepTimerButton(timer: SleepTimer?, onSet: (SleepTimerChoice?) -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    val on = stringResource(R.string.sleep_timer_on)
-    IconButton(
-        onClick = { open = true },
-        modifier = if (timer != null) Modifier.semantics { stateDescription = on } else Modifier,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_timer),
-            contentDescription = stringResource(R.string.sleep_timer),
-            tint = if (timer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    if (open) {
-        SleepTimerDialog(
-            timer = timer,
-            onAccept = { choice ->
-                open = false
-                onSet(choice)
-            },
-            onDismiss = { open = false },
-        )
     }
 }
 
@@ -150,7 +115,7 @@ private fun optionLabel(option: SleepTimerOption): String = when (option) {
 
 /** What the timer will do; a timed one counts down once a second, only while shown. */
 @Composable
-private fun sleepTimerStatus(timer: SleepTimer): String = when (timer) {
+internal fun sleepTimerStatus(timer: SleepTimer): String = when (timer) {
     SleepTimer.EndOfSong -> stringResource(R.string.sleep_timer_pauses_at_end)
     is SleepTimer.At -> {
         var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }

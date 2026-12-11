@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nezhlabs.nezh.R
 import com.nezhlabs.nezh.library.LibraryState
+import com.nezhlabs.nezh.library.Track
 import com.nezhlabs.nezh.playback.ConnectionStatus
 import com.nezhlabs.nezh.playback.PlaybackUiState
 import com.nezhlabs.nezh.playback.TechnicalInfo
@@ -183,8 +184,10 @@ internal fun MiniPlayerBar(playback: PlaybackUiState, actions: PlayerActions, on
 
 /**
  * Now Playing: the cover as the main element (tap it for the lyrics), title / artist / album,
- * position, transport with shuffle and repeat, a discreet technical-information button, and the
- * real player queue in a bottom sheet (drag it up to open, down to close).
+ * position, transport with shuffle and repeat, a ⋮ button for the song's menu (NowPlayingMenu:
+ * favorites, playlists, sleep timer, technical information), and the real player queue in a bottom
+ * sheet (drag it up to open, down to close). [favorites]: as the song menus have them (null: not read
+ * yet); [onAddToPlaylist]: the main screen's «Agregar a playlist».
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -195,9 +198,14 @@ internal fun NowPlayingScreen(
     support: NowPlayingSupport,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    favorites: Favorites? = null,
+    onAddToPlaylist: (List<Track>) -> Unit = {},
+    /** «Ir al álbum» / «Ir al artista»: the main screen opens [CollectionPage] in its section. */
+    onGoTo: (Section, CollectionPage) -> Unit = { _, _ -> },
 ) {
     val sheet = rememberBottomSheetScaffoldState(rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded))
-    var showInfo by rememberSaveable { mutableStateOf(false) }
+    // One panel at a time over Now Playing (kept across a rotation): the menu, or what it opened.
+    var panel by rememberSaveable { mutableStateOf(NowPlayingPanel.NONE) }
     BottomSheetScaffold(
         scaffoldState = sheet,
         // The sheet must not draw outside this screen (e.g. under the navigation bar).
@@ -220,11 +228,9 @@ internal fun NowPlayingScreen(
                     onRemove = actions.onRemoveFromQueue,
                     onMove = actions.onMoveInQueue,
                     onClearUpcoming = actions.onClearUpcoming,
-                    onSetSleepTimer = actions.onSetSleepTimer,
                 ),
                 modifier = Modifier.fillMaxWidth().fillMaxSize(),
                 shuffleChanging = playback.shuffleChanging,
-                sleepTimer = playback.sleepTimer,
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -235,11 +241,31 @@ internal fun NowPlayingScreen(
             actions = actions,
             support = support,
             onClose = onClose,
-            onInfo = { showInfo = true },
+            onOptions = { panel = NowPlayingPanel.MENU },
             modifier = Modifier.padding(padding),
         )
     }
-    if (showInfo) TechnicalInfoSheet(playback.currentMediaId, support, onDismiss = { showInfo = false })
+    when (panel) {
+        NowPlayingPanel.NONE -> Unit
+        NowPlayingPanel.MENU -> NowPlayingMenu(
+            playback = playback,
+            track = playback.currentMediaId?.let { library.tracksById[it] },
+            favorites = favorites,
+            onDismiss = { panel = NowPlayingPanel.NONE },
+            onOpen = { panel = it },
+            onAddToPlaylist = { onAddToPlaylist(listOf(it)) },
+            onGoTo = onGoTo,
+        )
+        NowPlayingPanel.TECHNICAL_INFO -> TechnicalInfoSheet(playback.currentMediaId, support, onDismiss = { panel = NowPlayingPanel.NONE })
+        NowPlayingPanel.SLEEP_TIMER -> SleepTimerDialog(
+            timer = playback.sleepTimer,
+            onAccept = { choice ->
+                panel = NowPlayingPanel.NONE
+                actions.onSetSleepTimer(choice)
+            },
+            onDismiss = { panel = NowPlayingPanel.NONE },
+        )
+    }
 }
 
 /** The sheet's visible strip while closed: a grip, "Cola · N", and the shuffle / repeat state. */
@@ -304,7 +330,7 @@ private fun NowPlayingContent(
     actions: PlayerActions,
     support: NowPlayingSupport,
     onClose: () -> Unit,
-    onInfo: () -> Unit,
+    onOptions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val hasTrack = playback.currentIndex >= 0
@@ -329,10 +355,10 @@ private fun NowPlayingContent(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onInfo, enabled = hasTrack) {
+            IconButton(onClick = onOptions) {
                 Icon(
-                    painterResource(R.drawable.ic_info),
-                    stringResource(R.string.action_technical_info),
+                    painterResource(R.drawable.ic_more_vert),
+                    stringResource(R.string.now_playing_options),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             }

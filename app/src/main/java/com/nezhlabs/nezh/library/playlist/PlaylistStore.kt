@@ -8,6 +8,9 @@ import com.nezhlabs.nezh.library.db.PlaylistEntity
 import com.nezhlabs.nezh.library.db.PlaylistEntryEntity
 import com.nezhlabs.nezh.library.db.PlaylistSummary
 import com.nezhlabs.nezh.library.db.PositionedRow
+import com.nezhlabs.nezh.library.playlist.exports.PlaylistBackupContent
+import com.nezhlabs.nezh.library.playlist.exports.PlaylistExportData
+import com.nezhlabs.nezh.library.playlist.exports.StoredFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -22,6 +25,8 @@ import java.util.concurrent.Callable
 sealed interface PlaylistResult {
     /** A playlist was created, with [added] songs. */
     data class Created(val id: String, val added: Int = 0) : PlaylistResult
+    /** A backup was restored as playlist [id]; [asCopy]: with new ids, because its own were in use. */
+    data class Restored(val id: String, val asCopy: Boolean) : PlaylistResult
     /** [count] rows were changed. */
     data class Done(val count: Int) : PlaylistResult
     /** Nothing to do: it already was that way. */
@@ -61,6 +66,86 @@ class PlaylistStore(
 
     /** A playlist's entries now, in order. */
     suspend fun entries(playlistId: String): List<PlaylistEntryEntity> = withContext(Dispatchers.IO) { dao.entries(playlistId) }
+
+    /**
+     * Playlist [id] whole, for an export: the playlist, its entries in order, what Room still has about
+     * their tracks' files (also for folders that cannot be read now), and its own cover's bytes as
+     * stored. Read under the lock, in one transaction, so no edit or cover change lands in the middle.
+     * Null: no such playlist. A cover whose file cannot be read is left out (logged).
+     */
+    suspend fun exportData(id: String): PlaylistExportData? = locked {
+        val read = db.runInTransaction(Callable {
+            dao.playlist(id)?.let { playlist ->
+                val entries = dao.entries(id)
+                val trackIds = entries.mapNotNullTo(LinkedHashSet()) { it.trackId }.toList()
+                val files = HashMap<String, StoredFile>(trackIds.size * 2)
+                val tracks = db.trackDao()
+                trackIds.chunked(MAX_QUERY_ARGS).forEach { chunk ->
+                    tracks.getTracks(chunk).forEach { files[it.id] = StoredFile(it.displayName, it.durationMs) }
+                }
+                Triple(playlist, entries, files)
+            }
+        }) ?: return@locked null
+        val (playlist, entries, files) = read
+        val cover = playlist.coverFile?.let { name ->
+            try {
+                coverFiles.read(name) { it.readBytes() } ?: null.also { Log.w(TAG, "The playlist's cover file is missing; exported without it") }
+            } catch (e: IOException) {
+                Log.w(TAG, "The playlist's cover could not be read; exported without it", e)
+                null
+            }
+        }
+        PlaylistExportData(playlist, entries, files, cover)
+    }
+
+    /**
+     * Restores a checked backup (readBackup) as a new playlist, last; never over another one.
+     * - Its own ids are kept when none is in use: neither its playlist id nor any of its entry ids. If
+     *   any is, every id is new ([PlaylistResult.Restored.asCopy]).
+     * - Entries keep their order, repeats, track ids (null too: unavailable ones stay), snapshots,
+     *   `addedAt` and `sourceFileName`; their positions are made anew (PlaylistPositions).
+     * - Its cover file (the JPEG as it came, named by its content) is stored first, then Room takes
+     *   everything in one transaction. If that fails, nothing is in Room, and the file goes unless
+     *   another playlist uses it.
+     */
+    suspend fun restore(backup: PlaylistBackupContent): PlaylistResult = locked {
+        val cover = backup.cover
+        val coverName = cover?.let(::coverFileName)
+        if (cover != null && coverName != null && !coverFiles.exists(coverName)) {
+            try {
+                coverFiles.write(coverName, cover)
+            } catch (e: IOException) {
+                Log.e(TAG, "The backup's cover could not be stored; nothing was restored", e)
+                return@locked PlaylistResult.Failed
+            }
+        }
+        val result = transaction {
+            val inUse = dao.playlist(backup.playlist.id) != null ||
+                backup.entries.asSequence().map { it.entryId }.chunked(MAX_QUERY_ARGS).any { dao.existingEntryIds(it).isNotEmpty() }
+            val id = if (inUse) UUID.randomUUID().toString() else backup.playlist.id
+            val position = append(playlists, 1).single()
+            dao.insertPlaylist(PlaylistEntity(id, backup.playlist.name, position, backup.playlist.createdAt, backup.playlist.description, coverName))
+            if (backup.entries.isNotEmpty()) {
+                insertEntries(id, backup.entries) { playlistId, entry, entryPosition, _ ->
+                    PlaylistEntryEntity(
+                        entryId = if (inUse) UUID.randomUUID().toString() else entry.entryId,
+                        playlistId = playlistId,
+                        position = entryPosition,
+                        trackId = entry.trackId,
+                        titleSnapshot = entry.titleSnapshot,
+                        artistSnapshot = entry.artistSnapshot,
+                        albumSnapshot = entry.albumSnapshot,
+                        albumOwnerSnapshot = entry.albumOwnerSnapshot,
+                        addedAt = entry.addedAt,
+                        sourceFileName = entry.sourceFileName,
+                    )
+                }
+            }
+            PlaylistResult.Restored(id, asCopy = inUse)
+        }
+        if (result !is PlaylistResult.Restored) coverName?.let(::deleteIfUnused)
+        result
+    }
 
     /** An empty playlist named [name], last. */
     suspend fun create(name: String): PlaylistResult = createWithTracks(name, emptyList())

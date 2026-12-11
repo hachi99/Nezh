@@ -316,6 +316,10 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlist_entries WHERE entryId = :entryId")
     fun entry(entryId: String): PlaylistEntryEntity?
 
+    /** Which of [entryIds] some playlist already has. */
+    @Query("SELECT entryId FROM playlist_entries WHERE entryId IN (:entryIds)")
+    fun existingEntryIds(entryIds: List<String>): List<String>
+
     @Insert
     fun insertPlaylist(playlist: PlaylistEntity)
 

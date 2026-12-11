@@ -15,6 +15,11 @@ import com.nezhlabs.nezh.library.db.NezhDatabase
 import com.nezhlabs.nezh.library.playlist.PlaylistCoverProcessor
 import com.nezhlabs.nezh.library.playlist.PlaylistStore
 import com.nezhlabs.nezh.library.favorites.FavoritesStore
+import com.nezhlabs.nezh.library.playlist.exports.AndroidVolumeDirectories
+import com.nezhlabs.nezh.library.playlist.exports.ContentResolverExportFiles
+import com.nezhlabs.nezh.library.playlist.exports.ContentResolverRestoreFiles
+import com.nezhlabs.nezh.library.playlist.exports.PlaylistExporter
+import com.nezhlabs.nezh.library.playlist.exports.PlaylistRestorer
 import com.nezhlabs.nezh.library.playlist.imports.ContentResolverImportFiles
 import com.nezhlabs.nezh.library.playlist.imports.PlaylistImporter
 import com.nezhlabs.nezh.library.playlist.imports.ReportLanguages
@@ -104,6 +109,21 @@ class NezhApplication : Application() {
             strings = StringLookup { id, args -> getString(id, *args) },
             report = ReportLanguages(english = stringsIn(Locale.ENGLISH), spanish = stringsIn(Locale.forLanguageTag("es"))),
         )
+    }
+
+    /** «Exportar» of a playlist: the export waiting for «Save as» survives the Activity being recreated (not the process). */
+    val playlistExporter: PlaylistExporter by lazy {
+        PlaylistExporter(
+            scope = scope,
+            files = ContentResolverExportFiles(this),
+            read = playlists::exportData,
+            volumes = AndroidVolumeDirectories(this),
+        )
+    }
+
+    /** «Restaurar un respaldo Nezh»: a restore under way survives the Activity being recreated (not the process). */
+    val playlistRestorer: PlaylistRestorer by lazy {
+        PlaylistRestorer(scope = scope, files = ContentResolverRestoreFiles(ContentResolverImportFiles(contentResolver)), restore = playlists::restore)
     }
 
     /** This app's texts in [locale], whatever the system's language (resources only: no setting changes). */

@@ -73,6 +73,18 @@ internal sealed interface CollectionPage : Serializable {
     data class AlbumPage(val title: String?, val owner: String?, val fromArtist: Boolean = false, val artist: String? = null) : CollectionPage
 }
 
+/**
+ * The album page of [track] (a library track: its album is in Álbumes), as Álbumes opens it: its
+ * album name with its owner ([Track.albumOwner]), so albums of the same name stay apart. Null: no
+ * song, or no album name (its «Álbum desconocido» is not an album to go to).
+ */
+internal fun albumPageOf(track: Track?): CollectionPage.AlbumPage? =
+    track?.takeIf { !it.album.isNullOrBlank() }?.let { CollectionPage.AlbumPage(it.album, it.albumOwner) }
+
+/** The artist page of [track] (a library track), as Artistas groups it: its performer. Null: no song, or nobody tagged. */
+internal fun artistPageOf(track: Track?): CollectionPage.ArtistPage? =
+    track?.performer?.takeIf { it.isNotBlank() }?.let { CollectionPage.ArtistPage(it) }
+
 /** The collections of the library's current version, made off the main thread, once per version. */
 private object CollectionsCache {
     @Volatile private var last: Pair<List<Track>, LibraryCollections>? = null
@@ -96,7 +108,8 @@ private fun rememberCollections(tracks: List<Track>): LibraryCollections? {
 
 /**
  * Artistas, Álbumes or Géneros ([section]). [backEnabled] is false while Now Playing covers it, so
- * Back then closes Now Playing, not a page here.
+ * Back then closes Now Playing, not a page here. [openPage] (from Now Playing) goes on top of the
+ * pages open, once, unless it already is the top one; then [onPageOpened].
  */
 @Composable
 internal fun CollectionSection(
@@ -110,8 +123,15 @@ internal fun CollectionSection(
     onAddToQueue: (Track) -> Unit,
     modifier: Modifier = Modifier,
     onAddToPlaylist: (List<Track>) -> Unit = {},
+    openPage: CollectionPage? = null,
+    onPageOpened: () -> Unit = {},
 ) {
     var stack by rememberSaveable { mutableStateOf(listOf<CollectionPage>()) }
+    LaunchedEffect(openPage) {
+        if (openPage == null) return@LaunchedEffect
+        if (stack.lastOrNull() != openPage) stack = stack + openPage
+        onPageOpened()
+    }
     BackHandler(enabled = backEnabled && stack.isNotEmpty()) { stack = stack.dropLast(1) }
     val open: (CollectionPage) -> Unit = { stack = stack + it }
     val back = { stack = stack.dropLast(1) }

@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 /** Where an import is: what its dialogs show. */
 sealed interface ImportStep {
@@ -68,14 +70,20 @@ class ContentResolverImportFiles(private val resolver: ContentResolver) : Import
         return displayName(uri) to bytes
     }
 
-    override fun write(uri: Uri, text: String) {
+    override fun write(uri: Uri, text: String) = write(uri) { it.write(text.toByteArray(Charsets.UTF_8)) }
+
+    /** Writes the document at [uri] with [content], from its start; the stream is closed whatever happens. */
+    fun write(uri: Uri, content: (OutputStream) -> Unit) {
         // "wt": Android leaves truncation on "w" up to each provider; MediaStore's Downloads (measured on
         // API 29 and 37) kept a longer old document's tail after the new text.
-        (resolver.openOutputStream(uri, "wt") ?: throw IOException("No stream for the report")).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        (resolver.openOutputStream(uri, "wt") ?: throw IOException("No stream for $uri")).use(content)
     }
 
+    /** The picked document's contents, as a stream the caller closes. */
+    fun open(uri: Uri): InputStream = resolver.openInputStream(uri) ?: throw IOException("No stream for $uri")
+
     /** The name the provider shows, else the URI's last segment. */
-    private fun displayName(uri: Uri): String =
+    fun displayName(uri: Uri): String =
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
         } ?: uri.lastPathSegment.orEmpty()

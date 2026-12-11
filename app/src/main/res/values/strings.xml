@@ -60,6 +60,32 @@
     <string name="playlist_delete_message">Only the playlist is deleted: its songs stay in your library.</string>
     <string name="playlist_options">Options for %1$s</string>
     <string name="action_rename">Rename</string>
+    <string name="action_export">Export</string>
+    <string name="export_title">Export «%1$s»</string>
+    <string name="export_m3u8" translatable="false">M3U8</string>
+    <string name="export_m3u8_hint">For other music players: the songs, in order</string>
+    <string name="export_backup">Nezh backup</string>
+    <string name="export_backup_hint">Name, description, cover and songs, to keep them in Nezh</string>
+    <string name="export_file_name_fallback">playlist</string>
+    <string name="export_saved">Playlist exported.</string>
+    <string name="export_saved_without_cover">Playlist exported without its cover: the image could not be read.</string>
+    <string name="export_cancelled">Export cancelled.</string>
+    <string name="export_failed">The playlist could not be exported.</string>
+    <string name="now_playing_options">More options</string>
+    <string name="action_go_to_album">Go to album</string>
+    <string name="action_go_to_artist">Go to artist</string>
+    <string name="action_edit_metadata">Edit metadata</string>
+    <string name="coming_soon">Coming soon</string>
+    <string name="playlist_new_restore">Restore a Nezh backup</string>
+    <string name="playlist_new_restore_hint" translatable="false">.nezhplaylist</string>
+    <string name="restore_in_progress">Restoring the playlist…</string>
+    <string name="restore_done">Playlist restored.</string>
+    <string name="restore_done_copy">Playlist restored as a copy: its identifiers were already in use.</string>
+    <string name="restore_cancelled">Restore cancelled.</string>
+    <string name="restore_invalid">This file is not a valid Nezh backup.</string>
+    <string name="restore_newer_version">This backup was made by a newer version of Nezh.</string>
+    <string name="restore_too_large">This backup is too large to restore.</string>
+    <string name="restore_failed">The playlist could not be restored. Nothing was changed.</string>
     <string name="action_save">Save</string>
     <string name="action_delete">Delete</string>
     <string name="action_add_to_playlist">Add to playlist</string>

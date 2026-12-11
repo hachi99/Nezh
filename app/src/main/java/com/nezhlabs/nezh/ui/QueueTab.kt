@@ -39,8 +39,6 @@ import androidx.compose.ui.zIndex
 import com.nezhlabs.nezh.R
 import com.nezhlabs.nezh.library.Track
 import com.nezhlabs.nezh.playback.QueueSnapshot
-import com.nezhlabs.nezh.playback.SleepTimer
-import com.nezhlabs.nezh.playback.SleepTimerChoice
 import kotlin.math.roundToInt
 
 /** Queue edits. Each names the snapshot the user acted on; stale edits are ignored by the player. */
@@ -49,8 +47,6 @@ internal data class QueueActions(
     val onRemove: (QueueSnapshot, Int) -> Unit = { _, _ -> },
     val onMove: (QueueSnapshot, Int, Int) -> Unit = { _, _, _ -> },
     val onClearUpcoming: (QueueSnapshot) -> Unit = {},
-    /** Sets, replaces or (null) switches off the sleep timer. */
-    val onSetSleepTimer: (SleepTimerChoice?) -> Unit = {},
 )
 
 /**
@@ -88,7 +84,6 @@ internal fun QueueTab(
     actions: QueueActions,
     modifier: Modifier = Modifier,
     shuffleChanging: Boolean = false,
-    sleepTimer: SleepTimer? = null,
 ) {
     if (queue.isEmpty()) {
         EmptyMessage(text = stringResource(R.string.queue_empty), modifier = modifier)
@@ -201,9 +196,7 @@ internal fun QueueTab(
         }
         if (currentIndex >= 0) {
             item(key = KEY_NOW, contentType = "section") {
-                SectionHeader(stringResource(R.string.queue_now_playing)) {
-                    SleepTimerButton(sleepTimer, actions.onSetSleepTimer)
-                }
+                SectionHeader(stringResource(R.string.queue_now_playing))
             }
             item(key = currentPos, contentType = "track") {
                 QueueRow(
