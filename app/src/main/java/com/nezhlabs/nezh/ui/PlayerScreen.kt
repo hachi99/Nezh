@@ -47,8 +47,6 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
@@ -66,7 +64,10 @@ import com.nezhlabs.nezh.playback.QueueItem
 import com.nezhlabs.nezh.playback.QueueSnapshot
 import com.nezhlabs.nezh.playback.SleepTimerChoice
 import com.nezhlabs.nezh.ui.theme.NezhTheme
+import com.nezhlabs.nezh.ui.theme.ThemeSettings
 import com.nezhlabs.nezh.update.UpdateState
+import com.nezhlabs.nezh.ui.theme.accentForeground
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 /** User actions, kept together so the screen stays stateless. */
 data class PlayerActions(
@@ -102,6 +103,8 @@ data class PlayerActions(
     val onSectionsChange: (SectionLayout) -> Unit = {},
     /** The section the user is in now, to open it again on the next start. */
     val onSectionVisited: (Section) -> Unit = {},
+    /** Más › Tema: the new theme (appearance and accent). */
+    val onThemeChange: (ThemeSettings) -> Unit = {},
     /** Buscar's «Reproducir coincidencias» was checked or unchecked. */
     val onPlayMatchesChange: (Boolean) -> Unit = {},
     val playlists: PlaylistActions = PlaylistActions(),
@@ -131,6 +134,8 @@ fun PlayerScreen(
     searchPlaysMatches: Boolean = true,
     /** What is known about updates, for Más › «Buscar actualizaciones». */
     updates: UpdateState = UpdateState(installed = null, loaded = true),
+    /** The theme chosen, for Más › Tema. */
+    theme: ThemeSettings = ThemeSettings(),
 ) {
     val layout = sections.layout
     var destination by rememberSaveable {
@@ -209,6 +214,7 @@ fun PlayerScreen(
                                 is Destination.FromMore -> when (val page = shown.page) {
                                     is MorePage.HiddenSection -> SectionContent(page.section, playback, library, actions, layout, libraryListState, searchPlaysMatches, backEnabled = !nowPlayingOpen, onAddToPlaylist, pageFor(page.section), pageOpened) {}
                                     MorePage.EditSections -> EditSectionsScreen(layout = layout, onChange = actions.onSectionsChange)
+                                    MorePage.Theme -> ThemeScreen(settings = theme, onChange = actions.onThemeChange)
                                     MorePage.Folders -> FoldersTab(
                                         library = library,
                                         onAddFolder = actions.onAddFolder,
@@ -259,6 +265,7 @@ private fun Destination.title(): Int = when (this) {
     is Destination.FromMore -> when (val p = page) {
         is MorePage.HiddenSection -> p.section.label
         MorePage.EditSections -> R.string.more_edit_sections
+        MorePage.Theme -> R.string.more_theme
         MorePage.Folders -> R.string.more_music_folders
         MorePage.Updates -> R.string.more_check_updates
         MorePage.Licenses -> R.string.licenses_title
@@ -344,7 +351,8 @@ private fun SectionContent(
 private const val SCAN_RIBBON_HOLD_MS = 500L
 
 /**
- * «Escaneando biblioteca…»: an accent ribbon with white text, right above the mini player and the
+ * «Escaneando biblioteca…»: an accent ribbon (the theme's primary, its text in onPrimary: black or
+ * white, whichever reads on any accent), right above the mini player and the
  * section bar, in every section while the library is scanned ([scanning], the library's own state).
  * Nothing in it can be touched; it takes its own row, so it covers nothing.
  */
@@ -363,26 +371,19 @@ internal fun ScanRibbon(scanning: Boolean) {
     val colors = MaterialTheme.colorScheme
     Text(
         text = stringResource(R.string.library_scanning),
-        color = Color.White,
+        color = colors.onPrimary,
         style = MaterialTheme.typography.labelLarge,
         textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
-            .background(scanRibbonColor(colors.primary, colors.primaryContainer))
+            .background(colors.primary)
             // Said once by TalkBack when it appears; its focus covers the whole ribbon.
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(horizontal = 16.dp, vertical = 6.dp),
     )
 }
-
-/**
- * The scan ribbon's accent: the theme's primary when white text reads on it (4.5:1: light themes),
- * else its primary container, the darker accent of dark themes (whose primary is light).
- */
-internal fun scanRibbonColor(primary: Color, primaryContainer: Color): Color =
-    if (1.05f / (primary.luminance() + 0.05f) >= 4.5f) primary else primaryContainer
 
 /** Title of what is shown, Back when it was opened from Más, and the way to Now Playing. */
 @Composable
@@ -404,7 +405,7 @@ private fun TitleBar(title: String, onBack: (() -> Unit)?, onOpenNowPlaying: (()
             modifier = Modifier.weight(1f).semantics { heading() },
         )
         if (onOpenNowPlaying != null) {
-            TextButton(onClick = onOpenNowPlaying) {
+            TextButton(colors = accentTextButtonColors(), onClick = onOpenNowPlaying) {
                 Text(stringResource(R.string.action_now_playing))
                 Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(20.dp))
             }
@@ -417,7 +418,7 @@ private fun PlaybackMessages(state: PlaybackUiState, onRetryConnection: () -> Un
     if (state.connection == ConnectionStatus.UNAVAILABLE) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ErrorText(stringResource(R.string.service_unavailable), Modifier.weight(1f))
-            TextButton(onClick = onRetryConnection) { Text(stringResource(R.string.action_retry)) }
+            TextButton(colors = accentTextButtonColors(), onClick = onRetryConnection) { Text(stringResource(R.string.action_retry)) }
         }
     }
     state.error?.let { ErrorText(errorMessage(it)) }
@@ -498,7 +499,7 @@ internal fun ShuffleButton(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
         Icon(
             painter = painterResource(R.drawable.ic_shuffle),
             contentDescription = stringResource(R.string.action_shuffle),
-            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            tint = if (on) accentForeground else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
         )
     }
 }
@@ -517,7 +518,7 @@ internal fun RepeatButton(mode: Int, enabled: Boolean, onClick: () -> Unit) {
         Icon(
             painter = painterResource(if (mode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat),
             contentDescription = stringResource(R.string.action_repeat),
-            tint = if (mode == Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.primary,
+            tint = if (mode == Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else accentForeground,
         )
     }
 }

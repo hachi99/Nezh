@@ -67,6 +67,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +82,7 @@ import com.nezhlabs.nezh.playback.PlaybackUiState
 import com.nezhlabs.nezh.playback.TechnicalInfo
 import com.nezhlabs.nezh.playback.duration
 import kotlinx.coroutines.delay
+import com.nezhlabs.nezh.ui.theme.accentForeground
 
 /** Player access that Now Playing needs beyond the state (position, lyrics, technical info). */
 data class NowPlayingSupport(
@@ -149,12 +152,9 @@ internal fun MiniPlayerBar(playback: PlaybackUiState, actions: PlayerActions, on
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val details = artistAlbum(playback)
-            if (details.isNotEmpty()) {
-                Text(details, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            DetailLine(artistAlbum(playback), MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val accent = MaterialTheme.colorScheme.primary
+        val accent = accentForeground
         // Until the player is connected (a reconnection shows the last known state), nothing can be
         // sent to it: the controls are disabled, in their own disabled color.
         val connected = playback.connection == ConnectionStatus.CONNECTED
@@ -296,7 +296,7 @@ private fun QueueSheetHandle(playback: PlaybackUiState) {
                     else -> null
                 },
             ).joinToString(" · ")
-            if (modes.isNotEmpty()) Text(modes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            if (modes.isNotEmpty()) Text(modes, style = MaterialTheme.typography.bodySmall, color = accentForeground)
         }
     }
 }
@@ -425,6 +425,25 @@ private fun NowPlayingContent(
     }
 }
 
+/**
+ * One line of a song's details that keeps its height without text (a tag the song lacks), so the
+ * lines and controls below stay where they are from one song to the next. Empty, it is not read
+ * by accessibility services.
+ */
+@Composable
+private fun DetailLine(text: String?, style: TextStyle, color: Color, modifier: Modifier = Modifier, textAlign: TextAlign? = null) {
+    val shown = text?.takeIf { it.isNotBlank() }
+    Text(
+        text = shown ?: "",
+        style = style,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = textAlign,
+        modifier = if (shown == null) modifier.clearAndSetSemantics {} else modifier,
+    )
+}
+
 /** Title, artist and album (right-aligned), position and transport, below the cover. */
 @Composable
 private fun NowPlayingDetails(
@@ -436,22 +455,24 @@ private fun NowPlayingDetails(
     onScanOver: () -> Unit,
 ) {
     Spacer(Modifier.height(16.dp))
-    Text(
-        // "Nothing playing" is its own state (no track), not the untitled fallback.
-        text = if (hasTrack || !playback.currentTitle.isNullOrBlank()) titleOrUntitled(playback.currentTitle) else stringResource(R.string.nothing_playing),
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Right,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    playback.currentArtist?.takeIf { it.isNotBlank() }?.let {
-        Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
+    // The same height for every song: the title always takes two lines (a one-line title sits on
+    // the lower one, next to the artist), and the artist and album lines are there even without
+    // those tags. So a long title or a missing tag, alone or together, moves nothing below.
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
+        val titleStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+        Text("", style = titleStyle, minLines = 2, modifier = Modifier.clearAndSetSemantics {}) // reserves two lines
+        Text(
+            // "Nothing playing" is its own state (no track), not the untitled fallback.
+            text = if (hasTrack || !playback.currentTitle.isNullOrBlank()) titleOrUntitled(playback.currentTitle) else stringResource(R.string.nothing_playing),
+            style = titleStyle,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Right,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
-    playback.currentAlbum?.takeIf { it.isNotBlank() }?.let {
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Right, modifier = Modifier.fillMaxWidth())
-    }
+    DetailLine(playback.currentArtist, MaterialTheme.typography.bodyLarge, accentForeground, Modifier.fillMaxWidth(), TextAlign.Right)
+    DetailLine(playback.currentAlbum, MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.fillMaxWidth(), TextAlign.Right)
     Spacer(Modifier.height(8.dp))
     PositionBar(playback, support, scan, onScanOver)
     Row(
@@ -550,22 +571,15 @@ private fun CoverWithLyrics(
                 },
             contentAlignment = Alignment.Center,
         ) {
+            // Without a cover, the placeholder chosen in Más › Tema; the lyrics darken it as they darken a cover.
             ArtworkImage(artworkUri = artworkUri, size = side)
-            if (artworkUri == null && !showLyrics) {
-                Icon(
-                    painterResource(R.drawable.ic_music_note),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.size(side / 3),
-                )
-            }
             if (showLyrics && mediaId != null) LyricsOverlay(mediaId, support, onClose = { onShowLyrics(false) })
             // While a rewind / fast-forward is held: its direction, in the accent, only for as long as it lasts.
             if (scanning != null) {
                 Icon(
                     painterResource(if (scanning) R.drawable.ic_scan_forward else R.drawable.ic_scan_back),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = accentForeground,
                     modifier = Modifier
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)
                         .padding(16.dp)
@@ -691,7 +705,7 @@ private fun PositionBar(playback: PlaybackUiState, support: NowPlayingSupport, s
         Text(
             duration(shown),
             style = MaterialTheme.typography.labelSmall,
-            color = if (scanning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (scanning) accentForeground else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = if (scanning) FontWeight.SemiBold else null,
             modifier = Modifier.weight(1f),
         )
@@ -724,7 +738,7 @@ private fun TechnicalInfoSheet(mediaId: String?, support: NowPlayingSupport, onD
 @Composable
 private fun InfoGroup(title: String, rows: List<Pair<String, String>>) {
     if (rows.isEmpty()) return
-    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text(title, style = MaterialTheme.typography.labelLarge, color = accentForeground, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
     rows.forEach { (label, value) ->
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))

@@ -7,7 +7,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
@@ -36,7 +35,13 @@ import com.nezhlabs.nezh.playback.ConnectionStatus
 import com.nezhlabs.nezh.playback.PlaybackUiState
 import com.nezhlabs.nezh.playback.QueueItem
 import com.nezhlabs.nezh.playback.QueueSnapshot
+import com.nezhlabs.nezh.ui.theme.AccentHex
+import com.nezhlabs.nezh.ui.theme.AccentMode
+import com.nezhlabs.nezh.ui.theme.Appearance
 import com.nezhlabs.nezh.ui.theme.NezhTheme
+import com.nezhlabs.nezh.ui.theme.TEXT_CONTRAST
+import com.nezhlabs.nezh.ui.theme.ThemeSettings
+import com.nezhlabs.nezh.ui.theme.contrast
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -71,10 +76,11 @@ class ScanRibbonUiTest {
     private val calls = mutableListOf<String>()
     private val actions = PlayerActions(onPlayPause = { calls += "playPause" })
     private var scheme: androidx.compose.material3.ColorScheme? = null
+    private var theme by mutableStateOf(ThemeSettings())
 
     private fun show() {
         compose.setContent {
-            NezhTheme {
+            NezhTheme(theme) {
                 scheme = MaterialTheme.colorScheme
                 PlayerScreen(playback = playing, library = library, actions = actions)
             }
@@ -113,19 +119,26 @@ class ScanRibbonUiTest {
         compose.onNodeWithText("Canción 1").assertIsDisplayed()
     }
 
-    /** The accent background (readable white: the theme's primary in a light theme) and white text. */
+    /** The accent background and its text in onPrimary, readable on it, in both appearances and on a pale custom accent. */
     @Test
-    fun theRibbonIsAccentWithWhiteText() {
+    fun theRibbonIsTheAccentWithReadableText() {
         assumeTrue("captureToImage needs API 26", Build.VERSION.SDK_INT >= 26)
         scanning = true
-        show()
-        val colors = scheme!!
-        val accent = scanRibbonColor(colors.primary, colors.primaryContainer).toArgb()
-        val image = ribbon().captureToImage().asAndroidBitmap()
-        assertEquals("accent at the ribbon's edge", accent, image.getPixel(2, image.height / 2))
-        var white = 0
-        for (x in 0 until image.width) for (y in 0 until image.height) if (image.getPixel(x, y) == Color.White.toArgb()) white++
-        assertTrue("white text: $white pixels", white > 20)
+        for (settings in listOf(
+            ThemeSettings(),
+            ThemeSettings(appearance = Appearance.LIGHT),
+            ThemeSettings(appearance = Appearance.LIGHT, accentMode = AccentMode.CUSTOM, custom = AccentHex.of(0xE9C66B)),
+        )) {
+            theme = settings
+            if (scheme == null) show() else compose.waitForIdle()
+            val colors = scheme!!
+            val image = ribbon().captureToImage().asAndroidBitmap()
+            assertEquals("$settings: accent at the ribbon's edge", colors.primary.toArgb(), image.getPixel(2, image.height / 2))
+            var text = 0
+            for (x in 0 until image.width) for (y in 0 until image.height) if (image.getPixel(x, y) == colors.onPrimary.toArgb()) text++
+            assertTrue("$settings: text in onPrimary: $text pixels", text > 20)
+            assertTrue("$settings: readable", contrast(colors.onPrimary, colors.primary) >= TEXT_CONTRAST)
+        }
     }
 
     @Test

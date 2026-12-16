@@ -3,13 +3,14 @@ package com.nezhlabs.nezh.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ImageBitmap
@@ -34,13 +35,20 @@ import java.io.File
  *   shown, and a track without a cover shows the placeholder.
  * - A cover already in memory is drawn in the same frame, without starting any work.
  * - One drawing node, no clipping layer: cheap enough for fast scrolling through long lists.
- * - Shows a plain placeholder while loading, when the track has no cover, or if the file is gone
- *   (evicted); the library then reports the cover again once it is regenerated.
+ * - A neutral square while a cover loads; when there is no cover ([artworkUri] null) or it cannot
+ *   be loaded (evicted; the library then reports it again once regenerated), the placeholder chosen
+ *   in Más › Tema over it (CoverPlaceholderImage). It stands in for the cover everywhere, also under
+ *   Now Playing's lyrics, which darken it as they darken a cover.
  * - With a [fallback], a cover that cannot be loaded (its file is gone or does not decode) shows
  *   that instead of the placeholder.
  */
 @Composable
-internal fun ArtworkImage(artworkUri: String?, size: Dp, modifier: Modifier = Modifier, fallback: (@Composable () -> Unit)? = null) {
+internal fun ArtworkImage(
+    artworkUri: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    fallback: (@Composable () -> Unit)? = null,
+) {
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val key = artworkUri?.let { "$it@$sizePx" }
     val image = remember(key) { mutableStateOf(key?.let(Thumbnails::get)) }
@@ -57,7 +65,7 @@ internal fun ArtworkImage(artworkUri: String?, size: Dp, modifier: Modifier = Mo
         return
     }
     val placeholder = MaterialTheme.colorScheme.surfaceVariant
-    Spacer(
+    Box(
         modifier.size(size).drawBehind {
             // Read here, so a cover that finishes loading only redraws this node.
             val bitmap = image.value
@@ -74,7 +82,10 @@ internal fun ArtworkImage(artworkUri: String?, size: Dp, modifier: Modifier = Mo
                 )
             }
         },
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        if (artworkUri == null || failed.value) CoverPlaceholderImage(size)
+    }
 }
 
 /** Decoded thumbnails in memory, bounded to 16 MB (about 370 list covers of 147 px, RGB 565). */

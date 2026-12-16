@@ -72,6 +72,8 @@ import com.nezhlabs.nezh.library.LibraryState
 import com.nezhlabs.nezh.library.Track
 import com.nezhlabs.nezh.library.TrackSection
 import kotlinx.coroutines.launch
+import com.nezhlabs.nezh.ui.theme.accentCheckboxColors
+import com.nezhlabs.nezh.ui.theme.accentForeground
 
 /** Height of a song row; the cover fills it, edge to edge. */
 internal val SongRowHeight = 56.dp
@@ -204,7 +206,7 @@ internal fun ShuffleAllRow(
             text = label,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
+            color = accentForeground,
             maxLines = 1,
             modifier = Modifier.padding(start = 10.dp),
         )
@@ -300,7 +302,7 @@ internal fun SongRow(
                     Icon(
                         painter = painterResource(R.drawable.ic_play),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = accentForeground,
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(Modifier.width(4.dp))
@@ -309,7 +311,7 @@ internal fun SongRow(
                     text = titleOrUntitled(track.title),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    color = if (isCurrent) accentForeground else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -323,7 +325,7 @@ internal fun SongRow(
             )
         }
         if (selected != null) {
-            Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.padding(horizontal = 6.dp))
+            Checkbox(colors = accentCheckboxColors(), checked = selected, onCheckedChange = null, modifier = Modifier.padding(horizontal = 6.dp))
             return@Row
         }
         Box {
@@ -448,7 +450,7 @@ internal fun AlphabetIndex(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val haptics = LocalHapticFeedback.current
     val activeStrip = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    val enabledColor = MaterialTheme.colorScheme.primary
+    val enabledColor = accentForeground
     val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
     BoxWithConstraints(
         // Keep the index out of the system's bottom gesture area (dragging up from "#" must not

@@ -10,21 +10,26 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -55,6 +60,7 @@ import com.nezhlabs.nezh.playback.ConnectionStatus
 import com.nezhlabs.nezh.playback.PlayerConnection
 import com.nezhlabs.nezh.playback.technicalInfo
 import com.nezhlabs.nezh.ui.FavoriteActions
+import com.nezhlabs.nezh.ui.LocalCoverPlaceholder
 import com.nezhlabs.nezh.ui.NowPlayingSupport
 import com.nezhlabs.nezh.ui.PlayerActions
 import com.nezhlabs.nezh.ui.PlayerScreen
@@ -62,7 +68,10 @@ import com.nezhlabs.nezh.ui.PlaylistActions
 import com.nezhlabs.nezh.ui.SearchSettingsStore
 import com.nezhlabs.nezh.ui.SectionStore
 import com.nezhlabs.nezh.ui.titleOrUntitled
+import com.nezhlabs.nezh.ui.ThemeSettingsStore
+import com.nezhlabs.nezh.ui.theme.Appearance
 import com.nezhlabs.nezh.ui.theme.NezhTheme
+import com.nezhlabs.nezh.ui.theme.ThemeSettings
 import com.nezhlabs.nezh.ui.UpdateActions
 import com.nezhlabs.nezh.ui.UpdatePrompt
 import com.nezhlabs.nezh.update.InstallState
@@ -83,9 +92,14 @@ class MainActivity : ComponentActivity() {
     private val library: MusicLibrary get() = (application as NezhApplication).library
     private val sections: SectionStore get() = (application as NezhApplication).sections
     private val searchSettings: SearchSettingsStore get() = (application as NezhApplication).searchSettings
+    private val themeStore: ThemeSettingsStore get() = (application as NezhApplication).themeSettings
     private val updates: UpdateManager get() = (application as NezhApplication).updates
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The window before Compose draws: AMOLED's black (Theme.Nezh), or Light's when it is already
+        // known (a recreation; on a cold start the stored theme is still being read).
+        val known = themeStore.settings.value
+        if (known?.appearance == Appearance.LIGHT) setTheme(R.style.Theme_Nezh_Light)
         super.onCreate(savedInstanceState)
         // Shows the player's last known state (a rotation) until it connects.
         playerConnection = PlayerConnection(this, (application as NezhApplication).lastPlaybackState)
@@ -101,9 +115,13 @@ class MainActivity : ComponentActivity() {
                 updates.confirmations.collect { showInstallConfirmation(it) }
             }
         }
-        enableEdgeToEdge()
+        showAppearance(known?.appearance ?: Appearance.AMOLED, background = null)
         setContent {
-            NezhTheme {
+            val storedTheme by themeStore.settings.collectAsState()
+            val chosenTheme = storedTheme ?: ThemeSettings()
+            NezhTheme(chosenTheme) {
+                val background = MaterialTheme.colorScheme.background
+                LaunchedEffect(chosenTheme.appearance, background) { showAppearance(chosenTheme.appearance, background.toArgb()) }
                 val playback by playerConnection.state.collectAsState()
                 val libraryState by library.state.collectAsState()
                 val sectionSettings by sections.settings.collectAsState()
@@ -246,6 +264,7 @@ class MainActivity : ComponentActivity() {
                     onSectionsChange = sections::setLayout,
                     onSectionVisited = sections::setLastVisited,
                     onPlayMatchesChange = searchSettings::setPlayMatches,
+                    onThemeChange = themeStore::set,
                     playlists = playlistActions(::notify),
                     favorites = favoriteActions,
                     updates = updateActions,
@@ -258,22 +277,42 @@ class MainActivity : ComponentActivity() {
                     // depends on them, so the screen waits for them (a few milliseconds).
                     val settings = sectionSettings
                     val searchPlaysMatches = playMatches
-                    if (settings != null && searchPlaysMatches != null) {
-                        PlayerScreen(
-                            playback = playback,
-                            library = libraryState,
-                            actions = actions,
-                            modifier = Modifier.padding(innerPadding),
-                            nowPlayingSupport = nowPlayingSupport,
-                            sections = settings,
-                            searchPlaysMatches = searchPlaysMatches,
-                            updates = updateState,
-                        )
+                    if (settings != null && searchPlaysMatches != null && storedTheme != null) {
+                        // Every cover without an image (song lists, Now Playing) shows the placeholder chosen in Más › Tema.
+                        CompositionLocalProvider(LocalCoverPlaceholder provides chosenTheme.coverPlaceholder) {
+                            PlayerScreen(
+                                playback = playback,
+                                library = libraryState,
+                                actions = actions,
+                                modifier = Modifier.padding(innerPadding),
+                                nowPlayingSupport = nowPlayingSupport,
+                                sections = settings,
+                                searchPlaysMatches = searchPlaysMatches,
+                                updates = updateState,
+                                theme = chosenTheme,
+                            )
+                        }
                     }
                     UpdatePrompt(updateState, updateActions)
                 }
             }
         }
+    }
+
+    /**
+     * The system bars drawn over Nezh's own background (edge to edge) with icons readable on
+     * [appearance]'s, and the window behind Compose filled with [background] (null: the window
+     * theme's), so no other color shows while Compose draws or recreates.
+     */
+    private fun showAppearance(appearance: Appearance, background: Int?) {
+        val bars = when (appearance) {
+            Appearance.AMOLED -> SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            // Where the navigation bar's buttons are always white (before Android 8), a dark scrim
+            // keeps them visible over a light screen.
+            Appearance.LIGHT -> SystemBarStyle.light(android.graphics.Color.TRANSPARENT, LIGHT_NAVIGATION_SCRIM)
+        }
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        background?.let { window.setBackgroundDrawable(it.toDrawable()) }
     }
 
     /**
@@ -595,3 +634,6 @@ private fun importNoticeText(notice: ImportNotice): String = when (notice) {
         ImportRejection.UNSAFE_XML -> stringResource(R.string.import_rejected_unsafe)
     }
 }
+
+/** Light appearance, before Android 8: behind the always-white navigation buttons (androidx.activity's default dark scrim). */
+private const val LIGHT_NAVIGATION_SCRIM = 0x801B1B1B.toInt()

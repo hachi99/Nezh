@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark system theme: the window shown before Compose draws (the starting window and its
-         background) is dark too, not the light theme's white. Compose draws its own colors. -->
-    <style name="Theme.Nezh" parent="android:Theme.Material.NoActionBar" />
+    <!-- The same as values/themes.xml: the window does not follow the system's dark mode; the
+         appearance is Nezh's own (Más › Tema). -->
+    <style name="Theme.Nezh" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
+    <style name="Theme.Nezh.Light" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

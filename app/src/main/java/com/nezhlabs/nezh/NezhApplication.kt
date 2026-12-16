@@ -28,6 +28,7 @@ import com.nezhlabs.nezh.playback.PlaybackSessionStore
 import com.nezhlabs.nezh.playback.StringLookup
 import com.nezhlabs.nezh.ui.SearchSettingsStore
 import com.nezhlabs.nezh.ui.SectionStore
+import com.nezhlabs.nezh.ui.ThemeSettingsStore
 import com.nezhlabs.nezh.update.ApkDownloader
 import com.nezhlabs.nezh.update.GithubReleaseSource
 import com.nezhlabs.nezh.update.PlatformApkInspector
@@ -144,6 +145,9 @@ class NezhApplication : Application() {
 
     /** Buscar's «Reproducir coincidencias»; survives Activity recreation. */
     val searchSettings: SearchSettingsStore by lazy { SearchSettingsStore(this, scope) }
+
+    /** Más › Tema; read by MainActivity before it draws. */
+    val themeSettings: ThemeSettingsStore by lazy { ThemeSettingsStore(this, scope) }
 
     /**
      * The player's last state as a connection saw it: a recreated Activity's new connection shows

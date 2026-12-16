@@ -20,6 +20,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -33,6 +34,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import androidx.media3.datasource.DataSourceBitmapLoader
 import com.nezhlabs.nezh.MainActivity
 import com.nezhlabs.nezh.NezhApplication
+import com.nezhlabs.nezh.R
 import com.nezhlabs.nezh.library.FolderKey
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -372,9 +374,11 @@ class PlaybackService : MediaSessionService() {
         if (wasCurrent) player.seekTo(index, position)
     }
 
-    @OptIn(UnstableApi::class) // setBitmapLoader
+    @OptIn(UnstableApi::class) // setBitmapLoader, DefaultMediaNotificationProvider
     override fun onCreate() {
         super.onCreate()
+        // Media3's own notification, with Nezh's symbol as its small icon (status bar, header).
+        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_nezh) })
         playbackThread.start()
         playerHandler = Handler(playbackThread.looper)
         // The session must exist when onCreate returns (onGetSession follows right away), so the

@@ -47,6 +47,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
+import com.nezhlabs.nezh.ui.theme.accentCheckboxColors
+import com.nezhlabs.nezh.ui.theme.accentForeground
 
 /** Typing pauses this long before the library is searched; a newer query cancels an older one. */
 private const val SEARCH_DELAY_MS = 200L
@@ -141,6 +143,7 @@ internal fun SearchScreen(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 disabledIndicatorColor = Color.Transparent,
+                cursorColor = accentForeground,
             ),
             placeholder = { Text(stringResource(R.string.search_hint)) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
@@ -258,7 +261,7 @@ private fun PlayMatchesRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.minimumInteractiveComponentSize())
+        Checkbox(colors = accentCheckboxColors(), checked = checked, onCheckedChange = null, modifier = Modifier.minimumInteractiveComponentSize())
         Text(
             text = stringResource(R.string.search_play_matches),
             style = MaterialTheme.typography.bodyMedium,

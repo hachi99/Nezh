@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.nezhlabs.nezh.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.nezhlabs.nezh.ui.theme.accentForeground
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 /**
  * Third-party components with their holders, licenses and copyright notices; each full license
@@ -136,12 +138,12 @@ private fun ComponentNotice(component: ThirdPartyComponent, onOpen: (asset: Stri
         Row {
             // The visible labels repeat on every component: the spoken ones name it.
             val textLabel = stringResource(R.string.licenses_show_text_of, component.name)
-            TextButton(onClick = { onOpen(component.license.asset) }, modifier = Modifier.semantics { contentDescription = textLabel }) {
+            TextButton(colors = accentTextButtonColors(), onClick = { onOpen(component.license.asset) }, modifier = Modifier.semantics { contentDescription = textLabel }) {
                 Text(stringResource(R.string.licenses_show_text))
             }
             component.librariesAsset?.let { asset ->
                 val librariesLabel = stringResource(R.string.licenses_show_libraries_of, component.name)
-                TextButton(onClick = { onOpen(asset) }, modifier = Modifier.semantics { contentDescription = librariesLabel }) {
+                TextButton(colors = accentTextButtonColors(), onClick = { onOpen(asset) }, modifier = Modifier.semantics { contentDescription = librariesLabel }) {
                     Text(stringResource(R.string.licenses_show_libraries))
                 }
             }
@@ -151,7 +153,7 @@ private fun ComponentNotice(component: ThirdPartyComponent, onOpen: (asset: Stri
 
 @Composable
 private fun LinkText(url: String) {
-    val style = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+    val style = TextLinkStyles(SpanStyle(color = accentForeground, textDecoration = TextDecoration.Underline))
     Text(
         text = buildAnnotatedString { withLink(LinkAnnotation.Url(url, style)) { append(url) } },
         style = MaterialTheme.typography.bodyMedium,

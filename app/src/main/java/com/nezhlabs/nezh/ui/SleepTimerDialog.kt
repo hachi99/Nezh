@@ -35,6 +35,9 @@ import com.nezhlabs.nezh.playback.SleepTimer
 import com.nezhlabs.nezh.playback.SleepTimerChoice
 import com.nezhlabs.nezh.playback.remainingText
 import kotlinx.coroutines.delay
+import com.nezhlabs.nezh.ui.theme.accentForeground
+import com.nezhlabs.nezh.ui.theme.accentRadioButtonColors
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 /** What the sleep timer dialog offers. [OFF] only while a timer is on. */
 internal enum class SleepTimerOption(val minutes: Int?) {
@@ -74,7 +77,7 @@ internal fun SleepTimerDialog(timer: SleepTimer?, onAccept: (SleepTimerChoice?) 
                     Text(
                         text = sleepTimerStatus(timer),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = accentForeground,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
@@ -88,7 +91,7 @@ internal fun SleepTimerDialog(timer: SleepTimer?, onAccept: (SleepTimerChoice?) 
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            RadioButton(selected = selected == option, onClick = null)
+                            RadioButton(colors = accentRadioButtonColors(), selected = selected == option, onClick = null)
                             Text(optionLabel(option), style = MaterialTheme.typography.bodyLarge)
                         }
                     }
@@ -96,12 +99,12 @@ internal fun SleepTimerDialog(timer: SleepTimer?, onAccept: (SleepTimerChoice?) 
             }
         },
         confirmButton = {
-            TextButton(onClick = { selected?.let { onAccept(it.choice()) } }, enabled = selected != null) {
+            TextButton(colors = accentTextButtonColors(), onClick = { selected?.let { onAccept(it.choice()) } }, enabled = selected != null) {
                 Text(stringResource(R.string.action_accept))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            TextButton(colors = accentTextButtonColors(), onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }

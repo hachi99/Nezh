@@ -40,6 +40,7 @@ import com.nezhlabs.nezh.R
 import com.nezhlabs.nezh.library.Track
 import com.nezhlabs.nezh.playback.QueueSnapshot
 import kotlin.math.roundToInt
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 /** Queue edits. Each names the snapshot the user acted on; stale edits are ignored by the player. */
 internal data class QueueActions(
@@ -210,7 +211,7 @@ internal fun QueueTab(
         }
         item(key = KEY_UPCOMING, contentType = "section") {
             SectionHeader(pluralStringResource(R.plurals.queue_upcoming, upcomingCount, upcomingCount)) {
-                TextButton(onClick = { confirmClear = true }, enabled = upcomingCount > 0) {
+                TextButton(colors = accentTextButtonColors(), onClick = { confirmClear = true }, enabled = upcomingCount > 0) {
                     Text(stringResource(R.string.action_clear_upcoming))
                 }
             }
@@ -261,14 +262,14 @@ internal fun QueueTab(
             title = { Text(stringResource(R.string.clear_upcoming_title)) },
             text = { Text(stringResource(R.string.clear_upcoming_message)) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(colors = accentTextButtonColors(), onClick = {
                     confirmClear = false
                     showCurrentAfterClear = true
                     actions.onClearUpcoming(queue)
                 }) { Text(stringResource(R.string.action_clear_upcoming)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(colors = accentTextButtonColors(), onClick = { confirmClear = false }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }

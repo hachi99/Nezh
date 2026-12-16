@@ -81,6 +81,8 @@ import com.nezhlabs.nezh.library.playlist.imports.PlaylistImporter
 import com.nezhlabs.nezh.library.playlist.limitDescription
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import com.nezhlabs.nezh.ui.theme.accentOutlinedTextFieldColors
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 // Playlists: the list of the user's playlists (manual order) and a playlist's page with its entries
 // (manual order, duplicates allowed). Everything is read from Room through PlaylistStore only while
@@ -295,12 +297,12 @@ private fun PlaylistList(
             title = { Text(stringResource(R.string.playlist_delete_title, playlist.name)) },
             text = { Text(stringResource(R.string.playlist_delete_message)) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(colors = accentTextButtonColors(), onClick = {
                     deleting = null
                     actions.onDelete(playlist.id)
                 }) { Text(stringResource(R.string.action_delete)) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
+            dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
@@ -531,7 +533,7 @@ internal fun AddToPlaylistDialog(tracks: List<Track>, actions: PlaylistActions, 
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -552,7 +554,7 @@ private fun NewPlaylistDialog(onEmpty: () -> Unit, onImport: (() -> Unit)?, onRe
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -570,7 +572,7 @@ private fun ExportDialog(name: String, onDismiss: () -> Unit, onChoose: (ExportF
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -637,6 +639,7 @@ private fun NameDialog(title: Int, confirm: Int, initial: String, onDismiss: () 
         title = { Text(stringResource(title)) },
         text = {
             OutlinedTextField(
+                colors = accentOutlinedTextFieldColors(),
                 value = name,
                 onValueChange = { name = it },
                 label = { Text(stringResource(R.string.playlist_name)) },
@@ -647,8 +650,8 @@ private fun NameDialog(title: Int, confirm: Int, initial: String, onDismiss: () 
                 keyboardActions = KeyboardActions(onDone = { if (valid) onConfirm(name.trim()) }),
             )
         },
-        confirmButton = { TextButton(onClick = { onConfirm(name.trim()) }, enabled = valid) { Text(stringResource(confirm)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        confirmButton = { TextButton(colors = accentTextButtonColors(), onClick = { onConfirm(name.trim()) }, enabled = valid) { Text(stringResource(confirm)) } },
+        dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -661,6 +664,7 @@ private fun DescriptionDialog(initial: String, onDismiss: () -> Unit, onConfirm:
         title = { Text(stringResource(R.string.playlist_edit_description)) },
         text = {
             OutlinedTextField(
+                colors = accentOutlinedTextFieldColors(),
                 value = text,
                 onValueChange = { text = limitDescription(it) },
                 minLines = 3,
@@ -669,8 +673,8 @@ private fun DescriptionDialog(initial: String, onDismiss: () -> Unit, onConfirm:
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
         },
-        confirmButton = { TextButton(onClick = { onConfirm(text) }) { Text(stringResource(R.string.action_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        confirmButton = { TextButton(colors = accentTextButtonColors(), onClick = { onConfirm(text) }) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 

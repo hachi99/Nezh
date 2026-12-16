@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nezhlabs.nezh.R
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 /**
  * A song list's selection mode (Música, Buscar, an album, a playlist), entered explicitly with
@@ -103,13 +104,13 @@ internal fun <T> KeepSelectionWithin(selection: SongSelection, items: List<T>?, 
 /** «Seleccionar»: enters the selection mode. */
 @Composable
 internal fun SelectButton(selection: SongSelection) {
-    TextButton(onClick = selection::start) { Text(stringResource(R.string.action_select)) }
+    TextButton(colors = accentTextButtonColors(), onClick = selection::start) { Text(stringResource(R.string.action_select)) }
 }
 
 /** An action of the selection bar ([label]), offered once something is selected. */
 @Composable
 internal fun SelectionAction(selection: SongSelection, label: Int, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = !selection.ids.isNullOrEmpty()) { Text(stringResource(label)) }
+    TextButton(colors = accentTextButtonColors(), onClick = onClick, enabled = !selection.ids.isNullOrEmpty()) { Text(stringResource(label)) }
 }
 
 /**

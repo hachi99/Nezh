@@ -51,3 +51,6 @@ __pycache__/
 *.trace
 *.perfetto-trace
 *.hprof
+
+# Incoming deliveries and working material (archived outside the repository)
+/_incoming/

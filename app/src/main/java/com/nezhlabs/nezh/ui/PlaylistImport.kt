@@ -72,6 +72,10 @@ import com.nezhlabs.nezh.library.playlist.imports.PlaylistImporter
 import com.nezhlabs.nezh.library.playlist.imports.ReportItem
 import com.nezhlabs.nezh.library.playlist.imports.placeOf
 import com.nezhlabs.nezh.library.playlist.imports.reasonText
+import com.nezhlabs.nezh.ui.theme.accentCheckboxColors
+import com.nezhlabs.nezh.ui.theme.accentOutlinedTextFieldColors
+import com.nezhlabs.nezh.ui.theme.accentRadioButtonColors
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 // «Importar playlist»: the screens of an import whose state lives in PlaylistImporter (app-wide), so a
 // rotation shows the same progress or preview again and a playlist created meanwhile is still opened.
@@ -177,7 +181,7 @@ internal fun ProgressDialog(text: Int, onCancel: (() -> Unit)?, title: Int = R.s
             }
         },
         confirmButton = {
-            if (onCancel != null) TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+            if (onCancel != null) TextButton(colors = accentTextButtonColors(), onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -221,6 +225,7 @@ private fun PreviewDialog(
             LazyColumn(backCancels, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item(key = "name") {
                     OutlinedTextField(
+                        colors = accentOutlinedTextFieldColors(),
                         value = name,
                         onValueChange = { name = it },
                         label = { Text(stringResource(R.string.playlist_name)) },
@@ -282,8 +287,8 @@ private fun PreviewDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.action_import)) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) } },
+        confirmButton = { TextButton(colors = accentTextButtonColors(), onClick = { onConfirm(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.action_import)) } },
+        dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = onCancel) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -319,21 +324,21 @@ private fun SuggestionChoice(suggestion: ReportItem.CompositeSuggestion, selecte
             ChoiceRow(
                 entry,
                 modifier = Modifier.toggleable(value = checked, role = Role.Checkbox) { onChoose(number, if (it) single.track.id else null) },
-                control = { Checkbox(checked = checked, onCheckedChange = null) },
+                control = { Checkbox(colors = accentCheckboxColors(), checked = checked, onCheckedChange = null) },
             ) { CandidateText(single) }
         } else {
             Column(Modifier.selectableGroup()) {
                 ChoiceRow(
                     entry,
                     modifier = Modifier.selectable(selected = selected == null, role = Role.RadioButton) { onChoose(number, null) },
-                    control = { RadioButton(selected = selected == null, onClick = null) },
+                    control = { RadioButton(colors = accentRadioButtonColors(), selected = selected == null, onClick = null) },
                 ) { Text(stringResource(R.string.import_preview_dont_import)) }
                 suggestion.candidates.forEach { candidate ->
                     val isSelected = selected == candidate.track.id
                     ChoiceRow(
                         entry,
                         modifier = Modifier.selectable(selected = isSelected, role = Role.RadioButton) { onChoose(number, candidate.track.id) },
-                        control = { RadioButton(selected = isSelected, onClick = null) },
+                        control = { RadioButton(colors = accentRadioButtonColors(), selected = isSelected, onClick = null) },
                     ) { CandidateText(candidate) }
                 }
             }

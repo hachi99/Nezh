@@ -50,6 +50,8 @@ import com.nezhlabs.nezh.library.FolderStatus
 import com.nezhlabs.nezh.library.LibraryFolder
 import com.nezhlabs.nezh.library.LibraryState
 import com.nezhlabs.nezh.library.Track
+import com.nezhlabs.nezh.ui.theme.accentForeground
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 /** Height of every track row in the library and the queue (uniform rows keep reordering simple). */
 internal val TrackRowHeight = 64.dp
@@ -141,7 +143,7 @@ private fun LibraryHeader(trackCount: Int, selection: SongSelection) {
         Text(
             text = stringResource(R.string.action_select),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = accentForeground,
             maxLines = 1,
             modifier = Modifier
                 .fillMaxHeight()
@@ -176,7 +178,7 @@ internal fun SectionHeader(
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = accentForeground,
             modifier = Modifier.weight(1f),
         )
         trailing()
@@ -216,7 +218,7 @@ internal fun TrackRow(
                 text = titleOrUntitled(title),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (isCurrent) FontWeight.Bold else null,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (isCurrent) accentForeground else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -275,13 +277,13 @@ internal fun FoldersTab(
             title = { Text(stringResource(R.string.remove_folder_title, folder.name)) },
             text = { Text(stringResource(R.string.remove_folder_message)) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(colors = accentTextButtonColors(), onClick = {
                     pendingRemoval = null
                     onRemove(folder)
                 }) { Text(stringResource(R.string.action_remove_folder)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingRemoval = null }) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(colors = accentTextButtonColors(), onClick = { pendingRemoval = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -320,9 +322,9 @@ private fun FolderRow(folder: LibraryFolder, onReauthorize: () -> Unit, onRemove
         trailingContent = {
             Row {
                 if (folder.status == FolderStatus.NO_PERMISSION) {
-                    TextButton(onClick = onReauthorize) { Text(stringResource(R.string.action_reauthorize_folder)) }
+                    TextButton(colors = accentTextButtonColors(), onClick = onReauthorize) { Text(stringResource(R.string.action_reauthorize_folder)) }
                 }
-                TextButton(onClick = onRemove) { Text(stringResource(R.string.action_remove_folder)) }
+                TextButton(colors = accentTextButtonColors(), onClick = onRemove) { Text(stringResource(R.string.action_remove_folder)) }
             }
         },
     )

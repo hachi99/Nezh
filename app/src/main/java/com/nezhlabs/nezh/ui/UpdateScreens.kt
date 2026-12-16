@@ -50,6 +50,7 @@ import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import com.nezhlabs.nezh.ui.theme.accentTextButtonColors
 
 /** What the update screens can ask for. */
 data class UpdateActions(
@@ -139,7 +140,7 @@ internal fun UpdatePrompt(state: UpdateState, actions: UpdateActions) {
             }
         },
         confirmButton = { PrimaryAction(state, actions, filled = false) },
-        dismissButton = { TextButton(onClick = actions.onLater) { Text(stringResource(R.string.update_later)) } },
+        dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = actions.onLater) { Text(stringResource(R.string.update_later)) } },
     )
 }
 
@@ -165,7 +166,7 @@ private fun PrimaryAction(state: UpdateState, actions: UpdateActions, filled: Bo
     if (filled) {
         Button(onClick = onClick, enabled = enabled) { Text(stringResource(label)) }
     } else {
-        TextButton(onClick = onClick, enabled = enabled) { Text(stringResource(label)) }
+        TextButton(colors = accentTextButtonColors(), onClick = onClick, enabled = enabled) { Text(stringResource(label)) }
     }
 }
 

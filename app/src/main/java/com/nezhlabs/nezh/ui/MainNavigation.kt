@@ -97,6 +97,7 @@ internal sealed interface MorePage : Serializable {
     /** A section hidden from the bar, opened without changing its visibility. */
     data class HiddenSection(val section: Section) : MorePage
     data object EditSections : MorePage
+    data object Theme : MorePage
     data object Folders : MorePage
     data object Updates : MorePage
     data object Licenses : MorePage
@@ -104,6 +105,7 @@ internal sealed interface MorePage : Serializable {
     val stateKey: String get() = when (this) {
         is HiddenSection -> section.key
         EditSections -> "edit-sections"
+        Theme -> "theme"
         Folders -> "folders"
         Updates -> "updates"
         Licenses -> "licenses"
@@ -224,8 +226,8 @@ private fun BarLabel(text: String) {
 // --- Más ----------------------------------------------------------------------------------------
 
 /**
- * Más: the hidden sections (only when there are some), then Editar secciones, Carpetas, Buscar
- * actualizaciones and Licencias.
+ * Más: the hidden sections (only when there are some), then Editar secciones, Tema, Carpetas,
+ * Buscar actualizaciones and Licencias.
  */
 @Composable
 internal fun MoreScreen(layout: SectionLayout, onOpen: (MorePage) -> Unit, modifier: Modifier = Modifier) {
@@ -239,6 +241,7 @@ internal fun MoreScreen(layout: SectionLayout, onOpen: (MorePage) -> Unit, modif
             item(key = "divider") { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
         }
         item(key = "edit") { MoreRow(R.drawable.ic_edit, stringResource(R.string.more_edit_sections)) { onOpen(MorePage.EditSections) } }
+        item(key = "theme") { MoreRow(R.drawable.ic_palette, stringResource(R.string.more_theme)) { onOpen(MorePage.Theme) } }
         item(key = "folders") { MoreRow(R.drawable.ic_folder, stringResource(R.string.more_music_folders)) { onOpen(MorePage.Folders) } }
         item(key = "updates") { MoreRow(R.drawable.ic_system_update, stringResource(R.string.more_check_updates)) { onOpen(MorePage.Updates) } }
         item(key = "licenses") { MoreRow(R.drawable.ic_info, stringResource(R.string.licenses_title)) { onOpen(MorePage.Licenses) } }

@@ -1,13 +1,11 @@
 package com.nezhlabs.nezh.ui
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Where the sections go (rail or bar), and the scan ribbon's accent. */
+/** Where the sections go (rail or bar). */
 class MainLayoutRulesTest {
 
     @Test
@@ -26,19 +24,5 @@ class MainLayoutRulesTest {
     fun aWideButNarrowWindowKeepsTheBar() {
         assertTrue(useNavigationRail(440.dp, 300.dp))
         assertFalse(useNavigationRail(439.dp, 300.dp))
-    }
-
-    private val lightPrimary = Color(0xFF6650A4) // the light scheme's primary: white reads on it
-    private val darkPrimary = Color(0xFFD0BCFF) // the dark scheme's primary: light, white does not read on it
-    private val darkContainer = Color(0xFF4F378B)
-
-    @Test
-    fun theRibbonIsThePrimaryWhenWhiteReadsOnIt() {
-        assertEquals(lightPrimary, scanRibbonColor(lightPrimary, Color(0xFFEADDFF)))
-    }
-
-    @Test
-    fun onALightPrimaryTheRibbonTakesTheDarkerContainer() {
-        assertEquals(darkContainer, scanRibbonColor(darkPrimary, darkContainer))
     }
 }

@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- The window shown before Compose draws (the starting window and the window's background):
+         AMOLED's black, Nezh's default appearance, whatever the system's dark mode (values-night
+         repeats it). MainActivity switches to Theme.Nezh.Light when the Light appearance is
+         already known (a recreation), and fills the window with the chosen theme's background
+         once Compose draws. -->
+    <style name="Theme.Nezh" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 
-    <style name="Theme.Nezh" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Nezh.Light" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

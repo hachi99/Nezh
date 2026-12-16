@@ -35,6 +35,7 @@ import com.nezhlabs.nezh.R
 import com.nezhlabs.nezh.library.Track
 import com.nezhlabs.nezh.playback.PlaybackUiState
 import kotlinx.coroutines.launch
+import com.nezhlabs.nezh.ui.theme.accentForeground
 
 /** What Now Playing shows over itself, one at a time: the menu, or what one of its options opens. */
 internal enum class NowPlayingPanel { NONE, MENU, TECHNICAL_INFO, SLEEP_TIMER }
@@ -85,7 +86,7 @@ internal fun NowPlayingMenu(
                 icon = R.drawable.ic_favorite,
                 label = stringResource(if (favorite) R.string.action_remove_from_favorites else R.string.action_add_to_favorites),
                 enabled = track != null && favorites != null,
-                tint = if (favorite) MaterialTheme.colorScheme.primary else null,
+                tint = if (favorite) accentForeground else null,
             ) {
                 close {
                     onDismiss()
@@ -123,7 +124,7 @@ internal fun NowPlayingMenu(
                 icon = R.drawable.ic_timer,
                 label = stringResource(R.string.sleep_timer),
                 supporting = timer?.let { sleepTimerStatus(it) },
-                tint = if (timer != null) MaterialTheme.colorScheme.primary else null,
+                tint = if (timer != null) accentForeground else null,
                 modifier = if (timer != null) Modifier.semantics { stateDescription = on } else Modifier,
             ) { close { onOpen(NowPlayingPanel.SLEEP_TIMER) } }
             MenuRow(R.drawable.ic_info, stringResource(R.string.action_technical_info), enabled = hasTrack) {

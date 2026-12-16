@@ -19,7 +19,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.nezhlabs.nezh.ui.theme.Appearance
 import com.nezhlabs.nezh.ui.theme.NezhTheme
+import com.nezhlabs.nezh.ui.theme.ThemeSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -30,8 +32,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
- * On Android 12+, NezhTheme is the system's dynamic color scheme, and the seek bar is drawn with
- * its accent. No Compose test rule (Espresso 3.5.1 does not run on API 37): the content is set on a
+ * On Android 12+, NezhTheme's default accent is the system's dynamic color scheme, and the seek
+ * bar is drawn with its accent. No Compose test rule (Espresso 3.5.1 does not run on API 37): the content is set on a
  * plain activity and the bar is read back from the window with PixelCopy.
  */
 @RunWith(AndroidJUnit4::class)
@@ -51,7 +53,7 @@ class NezhDynamicColorTest {
             scenario.onActivity { activity ->
                 activity.setContent {
                     Column {
-                        NezhTheme(darkTheme = false) {
+                        NezhTheme(ThemeSettings(appearance = Appearance.LIGHT)) {
                             light = MaterialTheme.colorScheme
                             SegmentedSeekBar(
                                 fraction = 0.5f, enabled = true, description = "bar",
@@ -63,17 +65,19 @@ class NezhDynamicColorTest {
                                 },
                             )
                         }
-                        NezhTheme(darkTheme = true) { dark = MaterialTheme.colorScheme }
+                        NezhTheme(ThemeSettings(appearance = Appearance.AMOLED)) { dark = MaterialTheme.colorScheme }
                     }
                 }
             }
             assertTrue("laid out", laidOut.await(10, TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
 
-            // The theme is the system's dynamic scheme, light and dark.
+            // The default accent is the system's dynamic scheme: as it is in Light, with black in AMOLED.
             assertEquals(dynamicLightColorScheme(context).primary, light!!.primary)
             assertEquals(dynamicDarkColorScheme(context).primary, dark!!.primary)
             assertEquals(dynamicLightColorScheme(context).outlineVariant, light!!.outlineVariant)
+            assertEquals(dynamicDarkColorScheme(context).secondaryContainer, dark!!.secondaryContainer)
+            assertEquals(androidx.compose.ui.graphics.Color.Black, dark!!.background)
 
             // And the bar on screen is drawn in it: half its segments in the accent, half neutral.
             val area = bounds!!

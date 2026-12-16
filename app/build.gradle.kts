@@ -38,6 +38,11 @@ android {
         // com.nezhlabs.nezh.test/androidx.test.runner.AndroidJUnitRunner.
         testApplicationId = "com.nezhlabs.nezh.test"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Vector drawables stay XML on every API level: no build-time PNGs. The music placeholders
+        // use android:fillType (API 24), for which the plugin would otherwise generate PNGs for API
+        // 23 that Compose's vectorResource cannot read. Compose draws even-odd itself. No library added.
+        vectorDrawables.useSupportLibrary = true
         // Each instrumented test starts without a saved playback session (see PlaybackSessionIsolation).
         testInstrumentationRunnerArguments["listener"] = "com.nezhlabs.nezh.playback.PlaybackSessionIsolation"
     }

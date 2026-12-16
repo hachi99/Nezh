@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 08-portable-music-player · 512x512 viewport · accent #6F86A3 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:pathData="M318,62C318,58.69 320.69,56 324,56L342,56C345.31,56 348,58.69 348,62L348,84C348,87.31 345.31,90 342,90L324,90C320.69,90 318,87.31 318,84Z"
+        android:fillColor="#C8CDD4"
+        android:strokeColor="#23272E"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M120,158C120,153.58 123.58,150 128,150L136,150C140.42,150 144,153.58 144,158L144,200C144,204.42 140.42,208 136,208L128,208C123.58,208 120,204.42 120,200Z"
+        android:fillColor="#C8CDD4"
+        android:strokeColor="#23272E"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M134,132C134,102.18 158.18,78 188,78L324,78C353.82,78 378,102.18 378,132L378,394C378,423.82 353.82,448 324,448L188,448C158.18,448 134,423.82 134,394Z"
+        android:fillColor="#6F86A3"
+        android:strokeColor="#23272E"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M152,307.4L152,132L152,132C152,112.12 168.12,96 188,96L285.28,96"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="8"
+        android:strokeAlpha="0.34"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M360,218.6L360,394L360,394C360,413.88 343.88,430 324,430L226.72,430"
+        android:strokeColor="#000000"
+        android:strokeWidth="8"
+        android:strokeAlpha="0.16"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M160,128C160,116.95 168.95,108 180,108L332,108C343.05,108 352,116.95 352,128L352,240C352,251.05 343.05,260 332,260L180,260C168.95,260 160,251.05 160,240Z"
+        android:fillColor="#23272E" />
+    <path
+        android:pathData="M174,132C174,126.48 178.48,122 184,122L328,122C333.52,122 338,126.48 338,132L338,236C338,241.52 333.52,246 328,246L184,246C178.48,246 174,241.52 174,236Z"
+        android:fillColor="#D5DCD3" />
+    <path
+        android:pathData="M253.76,201.63C256.24,207.78 251.2,215.61 242.5,219.13C233.79,222.64 224.72,220.51 222.24,214.37C219.76,208.22 224.8,200.39 233.5,196.87C242.21,193.36 251.28,195.49 253.76,201.63Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.85" />
+    <path
+        android:pathData="M248,148C248,146.9 248.9,146 250,146L254,146C255.1,146 256,146.9 256,148L256,206C256,207.1 255.1,208 254,208L250,208C248.9,208 248,207.1 248,206Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.85" />
+    <path
+        android:pathData="M252,146C260,164 284,164 278,184C276,172 266,164 252,162Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.85" />
+    <path
+        android:pathData="M196,228C196,225.79 197.79,224 200,224L312,224C314.21,224 316,225.79 316,228L316,228C316,230.21 314.21,232 312,232L200,232C197.79,232 196,230.21 196,228Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.22" />
+    <path
+        android:pathData="M196,228C196,225.79 197.79,224 200,224L246,224C248.21,224 250,225.79 250,228L250,228C250,230.21 248.21,232 246,232L200,232C197.79,232 196,230.21 196,228Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.8" />
+    <path
+        android:pathData="M168,119C168,116.24 170.24,114 173,114L253,114C255.76,114 258,116.24 258,119L258,119C258,121.76 255.76,124 253,124L173,124C170.24,124 168,121.76 168,119Z"
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.12" />
+    <path
+        android:pathData="M168,319C168,302.98 180.98,290 197,290L315,290C331.02,290 344,302.98 344,319L344,319C344,335.02 331.02,348 315,348L197,348C180.98,348 168,335.02 168,319Z"
+        android:fillColor="#C8CDD4"
+        android:strokeColor="#23272E"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M256,300L256,338"
+        android:strokeColor="#23272E"
+        android:strokeWidth="3"
+        android:strokeAlpha="0.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M222,307L204,319L222,331Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.7" />
+    <path
+        android:pathData="M208,307L190,319L208,331Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.7" />
+    <path
+        android:pathData="M290,307L308,319L290,331Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.7" />
+    <path
+        android:pathData="M304,307L322,319L304,331Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.7" />
+    <path
+        android:pathData="M218,386C218,377.16 225.16,370 234,370L278,370C286.84,370 294,377.16 294,386L294,404C294,412.84 286.84,420 278,420L234,420C225.16,420 218,412.84 218,404Z"
+        android:fillColor="#C8CDD4"
+        android:strokeColor="#23272E"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M238,382L258,395L238,408Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.7" />
+    <path
+        android:pathData="M264,383C264,382.45 264.45,382 265,382L268,382C268.55,382 269,382.45 269,383L269,407C269,407.55 268.55,408 268,408L265,408C264.45,408 264,407.55 264,407ZM274,383C274,382.45 274.45,382 275,382L278,382C278.55,382 279,382.45 279,383L279,407C279,407.55 278.55,408 278,408L275,408C274.45,408 274,407.55 274,407Z"
+        android:fillColor="#23272E"
+        android:fillAlpha="0.7" />
+</vector>
