@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -22,6 +24,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -80,6 +84,7 @@ internal fun UpdatesScreen(state: UpdateState, actions: UpdateActions, modifier:
             actions.onCheck()
         }
     }
+    val (installActions, installTaps) = rememberInstallTaps(actions)
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -89,8 +94,8 @@ internal fun UpdatesScreen(state: UpdateState, actions: UpdateActions, modifier:
         state.available?.let { update ->
             HorizontalDivider()
             UpdateDetails(update, state)
-            DownloadStatus(state, actions)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { PrimaryAction(state, actions, filled = true) }
+            DownloadStatus(state, actions, installTaps)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { PrimaryAction(state, installActions, filled = true) }
         }
     }
 }
@@ -130,16 +135,17 @@ internal fun UpdatePrompt(state: UpdateState, actions: UpdateActions) {
     val update = state.available ?: return
     if (!state.showPrompt) return
     val verified = state.download == DownloadState.Verified
+    val (installActions, installTaps) = rememberInstallTaps(actions)
     AlertDialog(
         onDismissRequest = actions.onLater,
         title = { Text(stringResource(if (verified) R.string.update_verified_title else R.string.update_available_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 UpdateDetails(update, state)
-                DownloadStatus(state, actions)
+                DownloadStatus(state, actions, installTaps)
             }
         },
-        confirmButton = { PrimaryAction(state, actions, filled = false) },
+        confirmButton = { PrimaryAction(state, installActions, filled = false) },
         dismissButton = { TextButton(colors = accentTextButtonColors(), onClick = actions.onLater) { Text(stringResource(R.string.update_later)) } },
     )
 }
@@ -206,8 +212,25 @@ private fun ReleaseNotes(markdown: String) {
     }
 }
 
+/**
+ * [actions] with an «Instalar» that also counts its taps, and the count: each tap shows the
+ * installation's problem again if it is still there (DownloadStatus).
+ */
 @Composable
-private fun DownloadStatus(state: UpdateState, actions: UpdateActions) {
+private fun rememberInstallTaps(actions: UpdateActions): Pair<UpdateActions, Int> {
+    var taps by remember { mutableIntStateOf(0) }
+    val counted = remember(actions) { actions.copy(onInstall = { taps++; actions.onInstall() }) }
+    return counted to taps
+}
+
+/**
+ * The download's progress or result, the installation's state and its problem. The problem (for
+ * instance, Android does not let Nezh install apps yet, with «Abrir ajustes») is scrolled into
+ * view when it appears and on each [installTaps]: it comes after the release notes, which can be
+ * long, and «Instalar» must not seem to do nothing.
+ */
+@Composable
+private fun DownloadStatus(state: UpdateState, actions: UpdateActions, installTaps: Int = 0) {
     val context = LocalContext.current
     val semantics = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
     when (val download = state.download) {
@@ -246,7 +269,9 @@ private fun DownloadStatus(state: UpdateState, actions: UpdateActions) {
         DownloadState.Idle -> Unit
     }
     state.installProblem?.let { problem ->
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val requester = remember { BringIntoViewRequester() }
+        LaunchedEffect(problem, installTaps) { requester.bringIntoView() }
+        Column(Modifier.bringIntoViewRequester(requester), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(problem.message()), color = MaterialTheme.colorScheme.error)
             if (problem == UpdateProblem.INSTALL_NOT_ALLOWED) {
                 OutlinedButton(onClick = actions.onOpenInstallSettings) { Text(stringResource(R.string.update_open_settings)) }
