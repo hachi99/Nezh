@@ -116,6 +116,8 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    // Google Cast experiment (app/src/debug, castlab): debug builds only, never released.
+    debugImplementation(libs.play.services.cast.framework)
 }
 
 // Room schemas are exported to app/schemas and versioned in Git. A plain string argument is used:

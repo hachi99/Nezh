@@ -152,6 +152,11 @@ data class PlaybackUiState(
     /** The error that stopped playback, until the user acts or playback resumes. */
     val error: PlaybackErrorReport? = null,
     /**
+     * D8 (P-D8-2): a cast session ended by itself while the receiver played; it may play on for a
+     * while. Until the user acts, as the other messages.
+     */
+    val castReceiverMayPlayOn: Boolean = false,
+    /**
      * Changes each time the service refuses a queue edit because the queue changed meanwhile
      * (the opSeq of that edit; 0: none yet). The UI tells the user once per value.
      */
@@ -193,6 +198,7 @@ internal fun provisionalState(last: PlaybackUiState?): PlaybackUiState =
         lastSkippedTitle = null,
         lastSkipped = null,
         error = null,
+        castReceiverMayPlayOn = false,
         refusedEdit = 0,
     ) ?: PlaybackUiState()
 
@@ -226,6 +232,7 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
     private var lastSkippedTitle: String? = null
     private var lastSkipped: PlaybackErrorReport? = null
     private var error: PlaybackErrorReport? = null
+    private var castReceiverMayPlayOn = false
     private var cachedQueue: QueueSnapshot = QueueSnapshot.EMPTY
     /** When the user last asked to play tracks, until playback starts (performance log only). */
     private var playRequestedAt = 0L
@@ -301,6 +308,9 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
                 }
                 PlaybackService.ACTION_PLAYBACK_STOPPED -> {
                     error = PlaybackErrorReport.fromBundle(args)
+                }
+                PlaybackService.ACTION_CAST_RECEIVER_MAY_PLAY_ON -> {
+                    castReceiverMayPlayOn = true
                 }
                 PlaybackService.ACTION_SLEEP_TIMER_CHANGED -> {
                     sleepTimer = sleepTimerOf(args)
@@ -827,11 +837,12 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
     }
 
     private fun clearMessages() {
-        if (skippedCount == 0 && error == null) return
+        if (skippedCount == 0 && error == null && !castReceiverMayPlayOn) return
         skippedCount = 0
         lastSkippedTitle = null
         lastSkipped = null
         error = null
+        castReceiverMayPlayOn = false
         publishState(rebuildQueue = false)
     }
 
@@ -840,7 +851,7 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
         val c = controller ?: run {
             // Events received before onControllerReady: keep messages, wait for the controller.
             _state.update {
-                it.copy(skippedCount = skippedCount, lastSkippedTitle = lastSkippedTitle, lastSkipped = lastSkipped, error = error, sleepTimer = sleepTimer)
+                it.copy(skippedCount = skippedCount, lastSkippedTitle = lastSkippedTitle, lastSkipped = lastSkipped, error = error, castReceiverMayPlayOn = castReceiverMayPlayOn, sleepTimer = sleepTimer)
             }
             return
         }
@@ -875,6 +886,7 @@ class PlayerConnection(context: Context, private val last: LastPlaybackState = L
             lastSkippedTitle = lastSkippedTitle,
             lastSkipped = lastSkipped,
             error = error,
+            castReceiverMayPlayOn = castReceiverMayPlayOn,
             refusedEdit = refusedEdit,
             sleepTimer = sleepTimer,
         )

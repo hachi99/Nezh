@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- H3 (Debug builds only): long-press «Nezh Debug» to export the Cast diagnostics or mark an incident. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_cast"
+        android:shortcutId="nezhcast_export"
+        android:shortcutLongLabel="@string/nezhcast_shortcut_export_long"
+        android:shortcutShortLabel="@string/nezhcast_shortcut_export_short">
+        <intent
+            android:action="com.nezhlabs.nezh.debug.EXPORT_CAST_DIAGNOSTICS"
+            android:targetClass="com.nezhlabs.nezh.castgateway.NezhCastDiagnosticsActivity"
+            android:targetPackage="com.nezhlabs.nezh.debug" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_cast"
+        android:shortcutId="nezhcast_mark"
+        android:shortcutLongLabel="@string/nezhcast_shortcut_mark_long"
+        android:shortcutShortLabel="@string/nezhcast_shortcut_mark_short">
+        <intent
+            android:action="com.nezhlabs.nezh.debug.MARK_CAST_INCIDENT"
+            android:targetClass="com.nezhlabs.nezh.castgateway.NezhCastDiagnosticsActivity"
+            android:targetPackage="com.nezhlabs.nezh.debug" />
+    </shortcut>
+</shortcuts>

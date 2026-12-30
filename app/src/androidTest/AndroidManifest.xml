@@ -19,6 +19,13 @@
             android:authorities="com.nezhlabs.nezh.test.tree"
             android:exported="true"
             android:process=":testtree" />
+
+        <!-- Test-only covers released when the test decides (D1 R1: covers that load late). -->
+        <provider
+            android:name="com.nezhlabs.nezh.playback.TestCoverProvider"
+            android:authorities="com.nezhlabs.nezh.test.cover"
+            android:exported="true"
+            android:process=":testcover" />
     </application>
 
 </manifest>

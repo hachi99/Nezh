@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
@@ -136,6 +138,8 @@ fun PlayerScreen(
     updates: UpdateState = UpdateState(installed = null, loaded = true),
     /** The theme chosen, for Más › Tema. */
     theme: ThemeSettings = ThemeSettings(),
+    /** Now Playing's optional header button, given by the build type (Debug: Cast; Release: none). */
+    castButton: (@Composable (PlaybackUiState) -> Unit)? = null,
 ) {
     val layout = sections.layout
     var destination by rememberSaveable {
@@ -249,6 +253,7 @@ fun PlayerScreen(
                 favorites = favorites,
                 onAddToPlaylist = onAddToPlaylist,
                 onGoTo = goTo,
+                castButton = castButton,
             )
         }
     }
@@ -520,5 +525,22 @@ internal fun RepeatButton(mode: Int, enabled: Boolean, onClick: () -> Unit) {
             contentDescription = stringResource(R.string.action_repeat),
             tint = if (mode == Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else accentForeground,
         )
+    }
+}
+
+/**
+ * D8 (P-D8-2): a cast session ended by itself while the receiver played ([castReceiverMayPlayOn]):
+ * one snackbar, shown over every screen (Now Playing included). The service tells it once per such
+ * end and the flag lasts until the user acts, so the snackbar shows once per end; a voluntary stop
+ * never sets it. Information only: nothing reconnects, stops the receiver or plays locally.
+ */
+@Composable
+internal fun CastReceiverNotice(castReceiverMayPlayOn: Boolean, snackbars: SnackbarHostState) {
+    val text = stringResource(R.string.cast_receiver_may_play_on)
+    LaunchedEffect(castReceiverMayPlayOn) {
+        if (castReceiverMayPlayOn) {
+            snackbars.currentSnackbarData?.dismiss()
+            snackbars.showSnackbar(text, duration = SnackbarDuration.Long)
+        }
     }
 }

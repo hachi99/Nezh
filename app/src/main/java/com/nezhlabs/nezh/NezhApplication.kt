@@ -82,6 +82,9 @@ class NezhApplication : Application() {
     /** The last playback session, saved by PlaybackService so it can be restored after the process dies. */
     internal val playbackSession: PlaybackSessionStore by lazy { PlaybackSessionStore(database, artworkStore.directory) }
 
+    /** Where a remote (Cast) session reaches the playback service; nothing of Cast exists until one connects. */
+    internal val castMode: com.nezhlabs.nezh.playback.cast.CastModeHub by lazy { com.nezhlabs.nezh.playback.cast.CastModeHub() }
+
     /**
      * The user's playlists. Their own covers live in filesDir/playlist-covers, apart from the music
      * artwork (filesDir/artwork) and its cleanup; leftovers of an interrupted cover change are removed

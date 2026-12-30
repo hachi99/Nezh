@@ -59,6 +59,7 @@ import com.nezhlabs.nezh.playback.playPlaylist
 import com.nezhlabs.nezh.playback.ConnectionStatus
 import com.nezhlabs.nezh.playback.PlayerConnection
 import com.nezhlabs.nezh.playback.technicalInfo
+import com.nezhlabs.nezh.ui.CastReceiverNotice
 import com.nezhlabs.nezh.ui.FavoriteActions
 import com.nezhlabs.nezh.ui.LocalCoverPlaceholder
 import com.nezhlabs.nezh.ui.NowPlayingSupport
@@ -210,6 +211,7 @@ class MainActivity : ComponentActivity() {
                         library.dismissNotice()
                     }
                 }
+                CastReceiverNotice(playback.castReceiverMayPlayOn, snackbarHostState)
                 // Once per refused edit; a newer refusal replaces the message instead of queueing it.
                 LaunchedEffect(playback.refusedEdit) {
                     if (playback.refusedEdit != 0L) {
@@ -290,6 +292,8 @@ class MainActivity : ComponentActivity() {
                                 searchPlaysMatches = searchPlaysMatches,
                                 updates = updateState,
                                 theme = chosenTheme,
+                                // Defined per build type (src/debug, src/release): main has no Cast reference.
+                                castButton = nowPlayingCastButton(),
                             )
                         }
                     }

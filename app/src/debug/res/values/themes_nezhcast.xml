@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug Cast entry point (castgateway, S6) only. The native route chooser (androidx.mediarouter,
+         which comes with the Cast SDK in debug builds) reads AppCompat colors from its activity's
+         theme; Nezh's own theme is the platform's Material theme. -->
+    <style name="Theme.NezhCast" parent="Theme.AppCompat.DayNight.NoActionBar" />
+
+    <!-- Cast UI step 3: the chooser's own screen, see-through so Now Playing stays visible (and only
+         paused) behind the native chooser. colorBackground stays opaque: the chooser needs it. -->
+    <style name="Theme.NezhCast.Chooser">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

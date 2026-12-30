@@ -228,6 +228,8 @@
     <string name="error_stage_other">playback error</string>
     <string name="error_permission">Nezh no longer has access to the folder of “%1$s”. Authorize it again in More › Music folders.</string>
     <string name="error_other">Playback stopped because of an error. Press play to try again.</string>
+    <!-- D8: a cast session ended by itself while the receiver played; it may still play its buffer. -->
+    <string name="cast_receiver_may_play_on">The connection to the Cast device was lost. The music may keep playing on it.</string>
     <string name="service_unavailable">The playback service is not available.</string>
     <string name="action_retry">Retry</string>
     <string name="error_picker_unavailable">There is no app available to choose folders.</string>

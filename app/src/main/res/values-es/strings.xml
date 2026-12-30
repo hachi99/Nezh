@@ -236,6 +236,8 @@
     <string name="error_stage_other">error de reproducción</string>
     <string name="error_permission">Nezh ya no tiene acceso a la carpeta de «%1$s». Vuelve a autorizarla en Más › Carpetas de música.</string>
     <string name="error_other">La reproducción se detuvo por un error. Pulsa reproducir para reintentar.</string>
+    <!-- D8: a cast session ended by itself while the receiver played; it may still play its buffer. -->
+    <string name="cast_receiver_may_play_on">Se perdió la conexión con el dispositivo Cast. La música podría seguir reproduciéndose en él.</string>
     <string name="service_unavailable">El servicio de reproducción no está disponible.</string>
     <string name="action_retry">Reintentar</string>
     <string name="error_picker_unavailable">No hay ninguna aplicación disponible para elegir carpetas.</string>

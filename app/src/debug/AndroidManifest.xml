@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: the experimental Google Cast lab (castlab). Never merged into release. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Plain HTTP to 127.0.0.1 only, for the lab's loopback tests (see the file). API 23 has no
+         such setting and allows plain HTTP anyway (LoopbackReceiverTest passes there). -->
+    <application
+        android:networkSecurityConfig="@xml/castlab_network_security"
+        tools:targetApi="24">
+        <!-- No launcher entry since 2026-12-22 (owner decision): Cast is used from Now Playing. Kept for
+             its tests (CastLabLifecycleTest); its package also holds the app's Cast options provider. -->
+        <activity
+            android:name=".castlab.CastLabActivity"
+            android:exported="false"
+            android:label="@string/castlab_launcher_label"
+            android:theme="@style/Theme.Nezh" />
+
+        <!-- S6: the diagnostic Cast screen. No launcher entry since 2026-12-22 (owner decision): casting
+             is done from Now Playing. Exported, so it can still be opened over adb:
+             adb shell am start -n com.nezhlabs.nezh.debug/com.nezhlabs.nezh.castgateway.NezhCastActivity -->
+        <activity
+            android:name=".castgateway.NezhCastActivity"
+            android:exported="true"
+            android:label="@string/nezhcast_launcher_label"
+            android:theme="@style/Theme.NezhCast" />
+
+        <!-- Cast UI step 3: Now Playing's Cast button opens the native chooser here (see-through, not
+             exported). Opening it is the user's request for Cast. -->
+        <activity
+            android:name=".castgateway.NezhCastChooserActivity"
+            android:exported="false"
+            android:theme="@style/Theme.NezhCast.Chooser" />
+
+        <!-- H3: the Cast diagnostics shortcuts of «Nezh Debug» (export, mark an incident). Exported so the
+             launcher can start it; it only writes a line or exports through the user's own picker. -->
+        <activity
+            android:name=".castgateway.NezhCastDiagnosticsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.NezhCast.Chooser" />
+
+        <!-- H3: the shortcuts belong to the launcher activity (merged into main's, Debug only). -->
+        <activity android:name="com.nezhlabs.nezh.MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/nezhcast_shortcuts" />
+        </activity>
+
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.nezhlabs.nezh.castlab.CastLabOptionsProvider" />
+    </application>
+</manifest>

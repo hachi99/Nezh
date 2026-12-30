@@ -36,6 +36,12 @@ import com.nezhlabs.nezh.MainActivity
 import com.nezhlabs.nezh.NezhApplication
 import com.nezhlabs.nezh.R
 import com.nezhlabs.nezh.library.FolderKey
+import com.nezhlabs.nezh.playback.cast.CastHost
+import com.nezhlabs.nezh.playback.cast.CastModeController
+import com.nezhlabs.nezh.playback.cast.RemoteSessionPlayer
+import com.nezhlabs.nezh.playback.cast.RemoteTags
+import com.nezhlabs.nezh.playback.cast.remoteTagsFor
+import com.nezhlabs.nezh.playback.cast.canSkipAfterFailure
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -61,6 +67,12 @@ class PlaybackService : MediaSessionService() {
     private lateinit var playerHandler: Handler
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /**
+     * D1 (stage7-d1-d2-fix-design.md): remote mode is active. Written only through the cast
+     * controller ([CastSeams.remoteModeChanged], player thread); read by Media3 on the main thread.
+     */
+    @Volatile private var remoteModeActive = false
+
     /** Set once in [onCreate] (main thread), read by [onGetSession] on the main thread. */
     @Volatile
     private var mediaSession: MediaSession? = null
@@ -79,6 +91,25 @@ class PlaybackService : MediaSessionService() {
 
     /** The sleep timer. Player thread only. */
     private var sleepTimer: SleepTimerKeeper? = null
+
+    /** Starts, pauses and skips playback for Nezh's own code; the local player's. Set in [onCreate], player thread only. */
+    private lateinit var transport: Transport
+
+    /** What the saved session reads as current entry, position and play intent; the local player's. Set in [onCreate], player thread only. */
+    private lateinit var positionSource: PositionSource
+
+    /** Keeps the "play next" block; [PlayNextBlockKeeper.currentEntryChanged] is its explicit trigger. Player thread only. */
+    private var playNextBlock: PlayNextBlockKeeper? = null
+
+    /** The local seams, put back when remote mode ends. Set in [onCreate], player thread only. */
+    private lateinit var localTransport: Transport
+    private lateinit var localPositionSource: PositionSource
+
+    /** The session's player outside remote mode. Set in [onCreate], player thread only. */
+    private lateinit var localSessionPlayer: Player
+
+    /** Remote (Cast) mode; idle unless a session connects through [NezhApplication.castMode]. Player thread only. */
+    private var castMode: CastModeController? = null
 
     private val sessionStore: PlaybackSessionStore get() = (application as NezhApplication).playbackSession
 
@@ -109,7 +140,20 @@ class PlaybackService : MediaSessionService() {
      * Player thread, like the queue commands, so a later "play next" sees the block already updated.
      */
     private inner class PlayNextBlockKeeper(private val player: ExoPlayer) : Player.Listener {
+        /** In remote mode the cast controller triggers [currentEntryChanged] itself, once per move (§5.3). */
+        var explicitOnly = false
+
+        /** Locally, the player's own transitions trigger the update. */
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (!explicitOnly) currentEntryChanged()
+        }
+
+        /**
+         * Updates the block to the player's current entry. Called by [onMediaItemTransition]; it is
+         * also the explicit trigger for a caller that moves the current entry itself (remote mode,
+         * stage6r-b1-design.md §5.3), which must then keep the transition from triggering it again.
+         */
+        fun currentEntryChanged() {
             if (anchor.members.isEmpty()) return
             // The queue was emptied (removed or cleared): nothing is left to come, and there is no
             // order to look the current entry up in.
@@ -159,6 +203,7 @@ class PlaybackService : MediaSessionService() {
             if (stopped || !restoring) return
             when {
                 restored == null -> Unit
+                castMode?.isRemote == true -> Log.i(TAG, "Saved session not restored: remote mode is active")
                 changedMeanwhile || player.mediaItemCount > 0 -> Log.i(TAG, "Saved session not restored: the queue was set first")
                 else -> apply(restored)
             }
@@ -242,12 +287,18 @@ class PlaybackService : MediaSessionService() {
 
         private fun savePosition() {
             if (restoring || stopped) return
-            sessionStore.save(SessionWrite.Position(player.currentMediaItem?.entryId(), position(), player.playWhenReady))
+            sessionStore.save(SessionWrite.Position(positionSource.currentEntryId, positionSource.positionMs, positionSource.playWhenReady))
         }
 
         private fun updateTimer() {
             playerHandler.removeCallbacks(positionTimer)
-            if (player.isPlaying && !stopped) playerHandler.postDelayed(positionTimer, POSITION_SAVE_INTERVAL_MS)
+            if (positionSource.isPlaying && !stopped) playerHandler.postDelayed(positionTimer, POSITION_SAVE_INTERVAL_MS)
+        }
+
+        /** Remote mode: the receiver's playing state or position changed (the model tells nothing). */
+        fun remoteStateChanged() {
+            updateTimer()
+            savePosition()
         }
 
         /** The session as the player has it; null if an entry has no id or no file (never expected). */
@@ -269,18 +320,15 @@ class PlaybackService : MediaSessionService() {
             val shuffle = player.shuffleModeEnabled
             return SavedSession(
                 entries = entries,
-                currentEntryId = player.currentMediaItem?.entryId(),
-                positionMs = position(),
-                wasPlaying = player.playWhenReady,
+                currentEntryId = positionSource.currentEntryId,
+                positionMs = positionSource.positionMs,
+                wasPlaying = positionSource.playWhenReady,
                 shuffleEnabled = shuffle,
                 shuffleOrder = if (shuffle && entries.isNotEmpty()) shuffleOrderOf(player)?.playOrderArray()?.toList() else null,
                 repeatMode = player.repeatMode,
                 playNextBlock = if (entries.isEmpty()) emptyList() else anchor.members,
             )
         }
-
-        private fun position(): Long =
-            savedPosition(player.currentPosition, player.duration, player.playbackState == Player.STATE_ENDED)
 
         /** The service is going away: nothing more is saved or restored. */
         fun stop() {
@@ -329,15 +377,27 @@ class PlaybackService : MediaSessionService() {
                 playerHandler.postDelayed(expire, due.remainingMs(SystemClock.elapsedRealtime()))
                 return
             }
-            if (player.playWhenReady) player.pause()
+            if (transport.playWhenReady) transport.pause()
             replace(null)
+        }
+
+        /** The song "end of song" waits for ended (remote mode: the cast controller says so). */
+        val stopsAtEndOfSong: Boolean get() = timer == SleepTimer.EndOfSong
+
+        fun endOfSongReached() {
+            if (timer == SleepTimer.EndOfSong) replace(null)
+        }
+
+        /** Played again after the deadline passed while paused (its task was late): it is over. */
+        fun playStarted() {
+            val current = timer
+            if (current is SleepTimer.At && current.isDue(SystemClock.elapsedRealtime())) replace(null)
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val current = timer ?: return
             when {
-                // Played again after the deadline passed while paused (its task was late): it is over.
-                playWhenReady -> if (current is SleepTimer.At && current.isDue(SystemClock.elapsedRealtime())) replace(null)
+                playWhenReady -> playStarted()
                 reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && current == SleepTimer.EndOfSong -> replace(null)
             }
         }
@@ -377,21 +437,34 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class) // setBitmapLoader, DefaultMediaNotificationProvider
     override fun onCreate() {
         super.onCreate()
-        // Media3's own notification, with Nezh's symbol as its small icon (status bar, header).
-        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_nezh) })
+        // Media3's own notification, with Nezh's symbol as its small icon (status bar, header). In
+        // remote mode a cover that loads late does not bypass onUpdateNotificationAsync (D1, R1).
+        setMediaNotificationProvider(
+            LateArtworkNotificationProvider(
+                DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ic_stat_nezh) },
+                remote = { remoteModeActive },
+                refresh = ::requestNotificationUpdate,
+            ),
+        )
         playbackThread.start()
         playerHandler = Handler(playbackThread.looper)
         // The session must exist when onCreate returns (onGetSession follows right away), so the
         // main thread waits for it; this is the same work it used to do itself.
         mediaSession = onPlayerThread {
             val player = buildNezhPlayer(this, playbackThread.looper).also { player = it }
+            localTransport = LocalTransport(player)
+            localPositionSource = LocalPositionSource(player)
+            transport = localTransport
+            positionSource = localPositionSource
             player.addListener(ErrorRecovery(player).also { errorRecovery = it })
             player.addListener(CurrentTrackReporter { id -> (application as NezhApplication).library.onPlaybackTrackChanged(id) })
-            player.addListener(PlayNextBlockKeeper(player))
+            player.addListener(PlayNextBlockKeeper(player).also { playNextBlock = it })
             // After the block keeper: a saved session already has the block as it now is.
             player.addListener(SessionKeeper(player).also { sessionKeeper = it })
             player.addListener(SleepTimerKeeper(player).also { sleepTimer = it })
-            MediaSession.Builder(this, SessionPlayer(player))
+            localSessionPlayer = SessionPlayer(player)
+            castMode = CastModeController(CastSeams(player), playerHandler)
+            MediaSession.Builder(this, localSessionPlayer)
                 .setCallback(SessionCallback())
                 .setSessionActivity(createSessionActivity())
                 .setBitmapLoader(createBitmapLoader())
@@ -407,6 +480,7 @@ class PlaybackService : MediaSessionService() {
         }
         // Read in the background; applied on the player thread, ordered with the controllers' commands.
         sessionStore.load { restored -> playerHandler.post { sessionKeeper?.restore(restored) } }
+        castMode?.let { (application as NezhApplication).castMode.attach(it, playerHandler) }
     }
 
     /** Runs [block] on the player thread and waits for its result (main thread → player thread). */
@@ -428,6 +502,23 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
+
+    /**
+     * D1: while remote mode lasts the service stays in the foreground, paused or not, so neither the
+     * last screen leaving nor Android's background limits end it, and with it the receiver's session.
+     * With local playback back, Media3's own rule applies again (foreground only while playing).
+     */
+    @OptIn(UnstableApi::class) // onUpdateNotificationAsync
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void> =
+        // This is the call whose flag reaches the notification manager (Media3 1.11.1): overriding
+        // onUpdateNotification(session, Boolean) cannot change it.
+        super.onUpdateNotificationAsync(session, startInForegroundRequired || remoteModeActive)
+
+    /** Recomputes the notification and the foreground now, on the main thread (any thread may ask). */
+    @OptIn(UnstableApi::class) // triggerNotificationUpdate
+    private fun requestNotificationUpdate() {
+        mainHandler.post { if (mediaSession != null) triggerNotificationUpdate() }
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val session = mediaSession ?: return
@@ -451,6 +542,7 @@ class PlaybackService : MediaSessionService() {
             try {
                 onPlayerThread {
                     // Not a save point: the session is saved as it changes (the process may die without this).
+                    castMode?.stop()
                     sessionKeeper?.stop()
                     sleepTimer?.stop()
                     session.player.release()
@@ -461,6 +553,7 @@ class PlaybackService : MediaSessionService() {
             }
         }
         sessionStore.detach()
+        castMode?.let { (application as NezhApplication).castMode.detach(it) }
         playbackThread.quitSafely()
         (application as NezhApplication).library.onPlaybackTrackChanged(null)
         super.onDestroy()
@@ -644,14 +737,13 @@ class PlaybackService : MediaSessionService() {
                     // It plays now: nothing is left to come, so nothing is "next".
                     anchor.clear()
                     player.setMediaItem(item)
-                    player.prepare()
-                    player.play()
+                    transport.playCurrent()
                 }
-                player.playbackState == Player.STATE_ENDED -> {
+                transport.isEnded -> {
                     // Otherwise "play" would restart the finished last track instead of the new one.
                     player.addMediaItem(item)
                     player.seekToDefaultPosition(player.mediaItemCount - 1)
-                    player.play()
+                    transport.playCurrent()
                 }
                 playNext -> {
                     if (!insertNext(player, item)) return SessionResult(SessionError.ERROR_UNKNOWN)
@@ -768,9 +860,8 @@ class PlaybackService : MediaSessionService() {
             val entryId = args.getString(EXTRA_COMMAND_ENTRY_ID) ?: return SessionResult(SessionError.ERROR_BAD_VALUE)
             val index = player.indexOfEntry(entryId) ?: return refused("play", "entry not in the queue")
             player.seekToDefaultPosition(index)
-            // Also after an error or a stop: prepare an idle player.
-            if (player.playbackState == Player.STATE_IDLE) player.prepare()
-            player.play()
+            // Also after an error or a stop: the transport prepares an idle player.
+            transport.playCurrent()
             return succeeded(changed = true)
         }
 
@@ -855,6 +946,8 @@ class PlaybackService : MediaSessionService() {
 
         data class PlayerError(override val report: PlaybackErrorReport) : Stop
         data class Inaudible(override val report: PlaybackErrorReport) : Stop
+        /** The receiver failed; ends when a new load starts or remote mode ends. */
+        data class Remote(override val report: PlaybackErrorReport) : Stop
     }
 
     /**
@@ -912,27 +1005,47 @@ class PlaybackService : MediaSessionService() {
             return false
         }
 
-        private fun onFailure(report: PlaybackErrorReport, inaudible: Boolean = false) {
+        /** A remote failure (the cast controller classified it): same decision, counter and events. True if it skipped. */
+        fun onRemoteFailure(report: PlaybackErrorReport): Boolean = onFailure(report, remote = true)
+
+        /** The receiver played the current load: a new run of errors starts from zero. */
+        fun onRemotePlaying() {
+            consecutiveSkips = 0
+            clearRemoteStop()
+        }
+
+        fun clearRemoteStop() {
+            if (stop is Stop.Remote) stop = null
+        }
+
+        private fun onFailure(report: PlaybackErrorReport, inaudible: Boolean = false, remote: Boolean = false): Boolean {
             // Skip only while the user wants playback: when paused or stopped, preparing the next
             // file would keep the chain going (measured: pausing did not stop it on a queue of
             // broken files), so the error stays on the current file and is reported instead.
-            val canSkip = report.kind == PlaybackErrorKind.FILE &&
-                player.playWhenReady &&
-                consecutiveSkips < maxConsecutiveSkips(player.mediaItemCount) &&
-                player.hasNextMediaItem()
+            val canSkip = canSkipAfterFailure(
+                kind = report.kind,
+                playWhenReady = transport.playWhenReady,
+                consecutiveSkips = consecutiveSkips,
+                queueSize = player.mediaItemCount,
+                hasNext = player.hasNextMediaItem(),
+            )
             if (canSkip) {
                 consecutiveSkips++
                 notifyNezhControllers(ITEM_SKIPPED_COMMAND, report.toBundle())
                 // Set before seeking, in case the transition is reported synchronously.
                 skipTargetIndex = player.nextMediaItemIndex
-                player.seekToNextMediaItem()
-                player.prepare()
-            } else {
-                // An inaudible file leaves the player READY: pause it so it does not run silently.
-                if (inaudible) player.pause()
-                stop = if (inaudible) Stop.Inaudible(report) else Stop.PlayerError(report)
-                notifyNezhControllers(PLAYBACK_STOPPED_COMMAND, report.toBundle())
+                transport.skipToNextAfterFailure()
+                return true
             }
+            // An inaudible file leaves the player READY: pause it so it does not run silently.
+            if (inaudible) player.pause()
+            stop = when {
+                inaudible -> Stop.Inaudible(report)
+                remote -> Stop.Remote(report)
+                else -> Stop.PlayerError(report)
+            }
+            notifyNezhControllers(PLAYBACK_STOPPED_COMMAND, report.toBundle())
+            return false
         }
 
         /** A report about the current item, which it names and identifies. */
@@ -985,6 +1098,62 @@ class PlaybackService : MediaSessionService() {
             generateSequence(error) { it.cause }.take(16).last().javaClass.simpleName
     }
 
+    /** What the cast controller drives in this service (stage6r-b1-design.md §5.7). Player thread. */
+    private inner class CastSeams(override val model: ExoPlayer) : CastHost {
+        /** Point 4: from the library index in memory (read-only, any thread). */
+        override fun remoteTags(mediaId: String): RemoteTags? =
+            remoteTagsFor((application as NezhApplication).library.state.value, mediaId)
+
+        override fun remoteModeChanged(active: Boolean) {
+            remoteModeActive = active
+            // Recompute the foreground now, not at the player's next event (a paused receiver sends none).
+            requestNotificationUpdate()
+        }
+
+        override fun useSeams(player: RemoteSessionPlayer?, transport: Transport?, positionSource: PositionSource?) {
+            this@PlaybackService.transport = transport ?: localTransport
+            this@PlaybackService.positionSource = positionSource ?: localPositionSource
+            playNextBlock?.explicitOnly = player != null
+            mediaSession?.player = player ?: localSessionPlayer
+        }
+
+        override fun currentEntryChanged() {
+            playNextBlock?.currentEntryChanged()
+        }
+
+        override fun saveAll() {
+            sessionKeeper?.saveAll()
+        }
+
+        override fun remoteStateChanged() {
+            sessionKeeper?.remoteStateChanged()
+        }
+
+        override val sleepAtEndOfSong: Boolean get() = sleepTimer?.stopsAtEndOfSong == true
+
+        override fun endOfSongReached() {
+            sleepTimer?.endOfSongReached()
+        }
+
+        override fun playWhenReadyChanged(playWhenReady: Boolean) {
+            if (playWhenReady) sleepTimer?.playStarted()
+        }
+
+        override fun remoteFailure(report: PlaybackErrorReport): Boolean = errorRecovery?.onRemoteFailure(report) ?: false
+
+        override fun remotePlaying() {
+            errorRecovery?.onRemotePlaying()
+        }
+
+        override fun clearRemoteFailure() {
+            errorRecovery?.clearRemoteStop()
+        }
+
+        override fun receiverMayPlayOn() {
+            notifyNezhControllers(CAST_RECEIVER_MAY_PLAY_ON_COMMAND, Bundle.EMPTY)
+        }
+    }
+
     companion object {
         private const val TAG = "PlaybackService"
         /** Generous: building or releasing the player takes milliseconds. */
@@ -994,6 +1163,7 @@ class PlaybackService : MediaSessionService() {
 
         internal const val ACTION_ITEM_SKIPPED = "com.nezhlabs.nezh.ITEM_SKIPPED"
         internal const val ACTION_PLAYBACK_STOPPED = "com.nezhlabs.nezh.PLAYBACK_STOPPED"
+        internal const val ACTION_CAST_RECEIVER_MAY_PLAY_ON = "com.nezhlabs.nezh.CAST_RECEIVER_MAY_PLAY_ON"
         internal const val ACTION_GET_ERROR = "com.nezhlabs.nezh.GET_ERROR"
         internal const val ACTION_SET_SHUFFLE = "com.nezhlabs.nezh.SET_SHUFFLE"
         internal const val EXTRA_SHUFFLE_ENABLED = "enabled"
@@ -1033,6 +1203,8 @@ class PlaybackService : MediaSessionService() {
         internal val ITEM_SKIPPED_COMMAND = SessionCommand(ACTION_ITEM_SKIPPED, Bundle.EMPTY)
         /** Session → Nezh UI: playback stopped because of an error. */
         internal val PLAYBACK_STOPPED_COMMAND = SessionCommand(ACTION_PLAYBACK_STOPPED, Bundle.EMPTY)
+        /** Session → Nezh UI (D8, P-D8-2): a cast session ended by itself while the receiver played. */
+        internal val CAST_RECEIVER_MAY_PLAY_ON_COMMAND = SessionCommand(ACTION_CAST_RECEIVER_MAY_PLAY_ON, Bundle.EMPTY)
         /** Nezh UI → session: returns the error that stopped playback, if any. */
         internal val GET_ERROR_COMMAND = SessionCommand(ACTION_GET_ERROR, Bundle.EMPTY)
         /** Nezh UI → session: turns shuffle on or off ([EXTRA_SHUFFLE_ENABLED]); see [setShuffle]. */

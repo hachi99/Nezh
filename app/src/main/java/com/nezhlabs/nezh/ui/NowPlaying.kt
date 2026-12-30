@@ -202,6 +202,8 @@ internal fun NowPlayingScreen(
     onAddToPlaylist: (List<Track>) -> Unit = {},
     /** «Ir al álbum» / «Ir al artista»: the main screen opens [CollectionPage] in its section. */
     onGoTo: (Section, CollectionPage) -> Unit = { _, _ -> },
+    /** An optional button in the header, before the options, given the playback state (Debug builds: Cast; Release: none). */
+    castButton: (@Composable (PlaybackUiState) -> Unit)? = null,
 ) {
     val sheet = rememberBottomSheetScaffoldState(rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded))
     // One panel at a time over Now Playing (kept across a rotation): the menu, or what it opened.
@@ -243,6 +245,7 @@ internal fun NowPlayingScreen(
             onClose = onClose,
             onOptions = { panel = NowPlayingPanel.MENU },
             modifier = Modifier.padding(padding),
+            castButton = castButton,
         )
     }
     when (panel) {
@@ -332,6 +335,7 @@ private fun NowPlayingContent(
     onClose: () -> Unit,
     onOptions: () -> Unit,
     modifier: Modifier = Modifier,
+    castButton: (@Composable (PlaybackUiState) -> Unit)? = null,
 ) {
     val hasTrack = playback.currentIndex >= 0
     // Before the player is connected (a reconnection shows the last known state) nothing is sent to it.
@@ -344,8 +348,10 @@ private fun NowPlayingContent(
     // the screen back in the other one, and the lyrics must still be open.
     var showLyrics by rememberSaveable(playback.currentMediaId) { mutableStateOf(false) }
     val header = @Composable {
-        Row(modifier = margins.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose, modifier = Modifier.padding(start = 0.dp)) {
+        // The title is centred on the whole width, whatever the buttons at the end (Debug: Cast);
+        // it keeps clear of two buttons on each side.
+        Box(modifier = margins.fillMaxWidth().height(56.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
                 Icon(painterResource(R.drawable.ic_chevron_left), stringResource(R.string.action_back_to_library))
             }
             Text(
@@ -353,14 +359,19 @@ private fun NowPlayingContent(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 96.dp),
             )
-            IconButton(onClick = onOptions) {
-                Icon(
-                    painterResource(R.drawable.ic_more_vert),
-                    stringResource(R.string.now_playing_options),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
+            Row(modifier = Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                castButton?.invoke(playback)
+                IconButton(onClick = onOptions) {
+                    Icon(
+                        painterResource(R.drawable.ic_more_vert),
+                        stringResource(R.string.now_playing_options),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
             }
         }
     }

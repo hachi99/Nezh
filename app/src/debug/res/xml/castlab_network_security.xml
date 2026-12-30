@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug builds only (Cast lab). Plain HTTP to 127.0.0.1 alone, so instrumented tests can play the
+  lab's server through Media3's own HTTP client over loopback (LoopbackReceiverTest); API 29 refuses
+  it otherwise. Every other host keeps the platform's default. The lab itself never needs it: there
+  the phone is the server and the Cast receiver the client.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

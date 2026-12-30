@@ -119,7 +119,7 @@ class ProvisionalPlaybackStateTest {
                 connection = ConnectionStatus.CONNECTED,
                 queue = QueueSnapshot.of(listOf(QueueItem("ghost", "Fantasma"))),
                 currentIndex = 0, currentMediaId = "ghost", currentTitle = "Fantasma",
-                refusedEdit = 7, skippedCount = 2,
+                refusedEdit = 7, skippedCount = 2, castReceiverMayPlayOn = true,
             )
         }
         val c = connection(last)
@@ -128,6 +128,7 @@ class ProvisionalPlaybackStateTest {
         assertEquals("Fantasma", provisional.currentTitle)
         assertEquals("a refused edit is not told twice", 0L, provisional.refusedEdit)
         assertEquals("past skips are not carried over", 0, provisional.skippedCount)
+        assertFalse("a past cast notice is not carried over (D8)", provisional.castReceiverMayPlayOn)
 
         onMain { c.connect() }
         waitUntil("connected") { c.state.value.connection == ConnectionStatus.CONNECTED }
